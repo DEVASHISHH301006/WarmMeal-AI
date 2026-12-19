@@ -45,6 +45,7 @@ def nearest_neighbour(p: Problem) -> Routes:
     """Visit the closest feasible remaining stop in input fleet order."""
     remaining = set(p.nodes)
     budget = p.budget
+    stock = p.prepared_meals
     routes: Routes = []
     for truck in p.trucks:
         route: list[int] = []
@@ -58,7 +59,7 @@ def nearest_neighbour(p: Problem) -> Routes:
 
             for node in sorted(remaining, key=key):
                 candidate = trip.append(p, truck, node)
-                if not candidate.blockers(truck, budget):
+                if candidate.meals <= stock and not candidate.blockers(truck, budget):
                     trip = candidate
                     route.append(node)
                     remaining.remove(node)
@@ -66,10 +67,11 @@ def nearest_neighbour(p: Problem) -> Routes:
             else:
                 break
         budget -= trip.cost
+        stock -= trip.meals
     return routes
 
 
-def _explain(p: Problem, trips: list[Trip], node: int, remaining: int) -> list[str]:
+def _explain(p: Problem, trips: list[Trip], node: int, remaining: int, stock: int) -> list[str]:
     """Explain appending to these specific routes, without claiming global infeasibility."""
     if p.request.initial_temp_c < p.request.target_temp_c:
         return ["initial_below_target"]
@@ -78,6 +80,8 @@ def _explain(p: Problem, trips: list[Trip], node: int, remaining: int) -> list[s
         if truck.vehicle.available:
             candidate = trip.append(p, truck, node)
             blocked = candidate.blockers(truck, remaining + trip.cost)
+            if p.meals[node] > stock:
+                blocked.add("prepared_meals")
             if not blocked:
                 return ["not_selected"]
             reasons.update(blocked)
@@ -142,6 +146,9 @@ def make_plan(p: Problem, routes: Routes) -> DeliveryPlan:
         ))
 
     spent = sum(t.cost for t in trips)
+    delivered = sum(t.meals for t in trips)
+    if delivered > p.prepared_meals:
+        violations.append("Prepared meal stock exceeded.")
     if spent > p.budget:
         violations.append("Fleet transportation budget exceeded.")
     missing = []
@@ -149,7 +156,7 @@ def make_plan(p: Problem, routes: Routes) -> DeliveryPlan:
         if node in seen:
             continue
         shelter = p.request.shelters[node - 1]
-        reasons = _explain(p, trips, node, p.budget - spent)
+        reasons = _explain(p, trips, node, p.budget - spent, p.prepared_meals - delivered)
         missing.append(UnservedShelter(**shelter.model_dump(), reasons=reasons))
         if "thermal_deadline" in reasons:
             thermal_warnings.append(f"A thermal deadline blocks at least one route extension to {shelter.id}.")
@@ -160,7 +167,7 @@ def make_plan(p: Problem, routes: Routes) -> DeliveryPlan:
 
     return DeliveryPlan(
         service_status="full" if not missing else ("partial" if seen else "none"),
-        routes=reports, delivered_meals=sum(t.meals for t in trips),
+        routes=reports, delivered_meals=delivered,
         high_priority_meals_delivered=high_meals,
         unserved_meals=sum(s.demand_meals for s in missing), unserved_shelters=missing,
         estimated_distance_km=sum(t.metres for t in trips) / 1000,

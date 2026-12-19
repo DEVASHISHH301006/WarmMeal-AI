@@ -3,7 +3,7 @@
 **The Last Algorithm** · AWS Winter Hacks 2026  
 Deliver warmth. Optimise resources. Maximise impact.
 
-Phase 2 runs locally on Python 3.12. It combines FastAPI, the fictional winter distribution scenario, Newton's law of cooling and Google OR-Tools route optimisation.
+Phase 3 runs locally on Python 3.12. It combines FastAPI, the fictional winter distribution scenario, Newton's law of cooling, Google OR-Tools route optimisation and INR budget analysis.
 
 ## Run on Windows
 
@@ -89,6 +89,31 @@ Each cell shows **baseline → chosen plan** for the seven fictional shelters re
 
 The normal run delivered 50 more meals for ₹38.38 more. The reduced-budget run delivered 15 more meals while spending ₹23.03 less. These are synthetic model outcomes. Real roads, varying traffic and calibrated heat loss could change them.
 
+## Financial demonstration
+
+In [Swagger UI](http://127.0.0.1:8000/docs), open **Finance → POST /api/v1/finance/analyze**. Select **Try it out**, choose A–F, and execute. The [finance contract](../docs/API_CONTRACT.md#post-apiv1financeanalyze) covers formulas, the complete JSON example and validation. The [React guide](../docs/FRONTEND_INTEGRATION.md) maps the fields to dashboard components.
+
+These are **synthetic demonstration assumptions**. The six requests reuse the seven shelters and three vehicles above. [Finance scenarios](data/finance_scenarios.json) start with ₹12,500 total funding, a ₹900 transport cap, 365 prepared meals at ₹25 for food and ₹3 for packaging each, ₹500 fixed costs and a ₹500 reserve. Both planners respect the lower of the fleet cap and the funds left after covering the batch, fixed expenses and reserve. They also share the same prepared meal limit.
+
+The table records local API results. Arrows run from baseline to chosen plan. The last four columns describe the chosen plan. The reserve stays out of spending. All six runs proved all objective stages and produced zero route constraint violations.
+
+| Scenario and change | Effective cap ₹ | Delivered | Transport ₹ | Planned spend ₹ | After reserve ₹ | Gap incl. reserve ₹ | ₹ per delivery |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · Sufficient funds | 900.00 | 315 → 365 | 630.83 → 669.21 | 11,389.21 | 610.79 | 0.00 | 31.20 |
+| B · ₹450 fleet cap | 450.00 | 220 → 235 | 435.86 → 412.83 | 11,132.83 | 867.17 | 0.00 | 47.37 |
+| C · Food rises to ₹27.50 | 367.50 | 155 → 195 | 313.94 → 281.95 | 11,914.45 | 85.55 | 0.00 | 61.10 |
+| D · ₹9,500 total funds | 0.00 | 0 → 0 | 0.00 → 0.00 | 10,720.00 | −1,720.00 | 1,720.00 | — |
+| E · 155 prepared | 900.00 | 155 → 140 | 313.94 → 180.58 | 5,020.58 | 6,979.42 | 0.00 | 35.86 |
+| F · 55 °C packing temperature | 900.00 | 0 → 0 | 0.00 → 0.00 | 10,720.00 | 1,280.00 | 0.00 | — |
+
+- In A, spending rises by ₹38.38 for 50 more deliveries. Cost per delivered meal falls from ₹36.03 to ₹31.20.
+- In B, the 130 undelivered meals are already prepared. A hypothetical ₹10 per extra delivery costs ₹1,300. After using ₹867.17 of available funds, the **estimated** gap for the 365-meal target is ₹432.83. The transport cap would also need to rise by ₹1,262.83. These figures overlap. The projection does not prove route feasibility.
+- In C, food and packaging cost ₹11,132.50. Fixed expenses and the reserve leave ₹367.50 for routing.
+- In D, spending exceeds the budget by ₹1,220 before the reserve. In F, thermal limits prevent dispatch despite available funds. Both return null for cost per delivery.
+- In E, the optimiser delivers 15 fewer meals overall and 65 more high-priority meals. Transport spending falls ₹133.36 while cost per delivered meal **rises** from ₹33.25 to ₹35.86. The 15 surplus meals account for ₹420 already in the total. Pricing 210 more preparations at ₹5,880 gives only a lower bound on costs for the target because extra transport has no quoted rate.
+
+Every Swagger example includes the same fictional donation ledger. Confirmed funds of ₹3,200.25 comprise ₹2,500.25 unrestricted and ₹700 restricted to transport. ₹1,250 is pending. No ledger amount changes the supplied operational budget. All figures above are plans or estimates. Actual expenditure is unknown unless explicitly supplied. The API persists nothing and processes no payments.
+
 ## Run the tests
 
 From the repository root in another PowerShell terminal, run the following command. The tests run in memory without a separate server.
@@ -105,12 +130,14 @@ From the repository root in another PowerShell terminal, run the following comma
 | `app/config.py` | Local settings and illustrative insulation presets |
 | `app/schemas.py` | Pydantic request, response and demo types |
 | `app/routing_schemas.py` | Optimisation request, response and comparison types |
-| `app/routers/` | Demo, thermal and optimisation endpoints |
+| `app/finance_schemas.py` | Finance, funding projection, ledger and chart types |
+| `app/routers/` | Demo, thermal, optimisation and financial endpoints |
 | `app/services/thermal.py` | Temperature, curve, warning and deadline calculations |
 | `app/services/routing.py` | Travel matrices, costs and per-vehicle thermal deadlines |
 | `app/services/optimizer.py` | CP-SAT model, staged search and plan selection |
 | `app/services/planning.py` | Nearest-neighbour baseline, route replay and comparison |
-| `data/` | Fictional shelters, kitchen, vehicles and routing scenarios |
+| `app/services/finance.py` | Decimal cost calculations, budget limits, funding projections and ledger totals |
+| `data/` | Fictional shelters, kitchen, vehicles, routing and finance scenarios |
 | `tests/` | Calculation and API tests |
 
-The caller supplies ambient temperature. Distances and timings are geographic estimates with no road network or live traffic. Split deliveries, repeat trips and staggered departures are outside this model. Full financial analysis, live weather, AI assistance, persistence and deployment remain future work.
+The caller supplies ambient temperature. Distances and timings are geographic estimates with no road network or live traffic. Split deliveries, repeat trips and staggered departures are outside this model. Live weather, AI assistance, persistence and deployment remain future work.

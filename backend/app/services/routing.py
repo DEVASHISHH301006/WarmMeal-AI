@@ -56,6 +56,7 @@ class Problem:
     meals: list[int]
     trucks: list[Truck]
     budget: int
+    prepared_meals: int
     horizon: int
 
     @property
@@ -63,7 +64,7 @@ class Problem:
         return range(1, len(self.meals))
 
 
-def build_problem(request: OptimizeRequest) -> Problem:
+def build_problem(request: OptimizeRequest, *, prepared_meals: int | None = None) -> Problem:
     metres, seconds = travel_matrices(request)
     service = [0, *(s.service_minutes * 60 for s in request.shelters)]
     meals = [0, *(s.demand_meals for s in request.shelters)]
@@ -86,5 +87,6 @@ def build_problem(request: OptimizeRequest) -> Problem:
         rate = paise(vehicle.cost_per_km_inr)
         costs = [[(m * rate + 999) // 1000 for m in row] for row in metres]
         trucks.append(Truck(vehicle, thermal, costs, latest))
+    stock = sum(meals) if prepared_meals is None else prepared_meals
     return Problem(request, metres, seconds, service, meals, trucks,
-                   paise(request.transport_budget_inr), horizon)
+                   paise(request.transport_budget_inr), stock, horizon)

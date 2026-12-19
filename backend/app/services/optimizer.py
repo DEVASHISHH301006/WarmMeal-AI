@@ -64,14 +64,18 @@ def _model(p: Problem):
         model.add_circuit(circuit)
 
     penalties = []
+    unserved = []
     high_weight = sum(p.meals) + 1
     for i in p.nodes:
         dropped = model.new_bool_var(f"unserved_{i}")
         model.add(sum(visits[i]) + dropped == 1)
+        unserved.append(p.meals[i] * dropped)
         high = p.request.shelters[i - 1].priority == "high"
         # One lost high-priority meal outweighs the entire possible total demand.
         penalties.append(p.meals[i] * (1 + high_weight * high) * dropped)
 
+    if p.prepared_meals < sum(p.meals):
+        model.add(sum(unserved) >= sum(p.meals) - p.prepared_meals)
     cost = sum(costs)
     model.add(cost <= p.budget)
     return model, fleet_edges, {
@@ -130,8 +134,8 @@ def _rank(plan: DeliveryPlan) -> tuple[int, int, float, float]:
             plan.transport_cost_inr, plan.estimated_distance_km)
 
 
-def optimize(request: OptimizeRequest) -> OptimizeResponse:
-    p = build_problem(request)
+def optimize(request: OptimizeRequest, *, prepared_meals: int | None = None) -> OptimizeResponse:
+    p = build_problem(request, prepared_meals=prepared_meals)
     greedy = nearest_neighbour(p)
     baseline = make_plan(p, greedy)
     routes, stages = _search(p, greedy)

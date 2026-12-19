@@ -1,6 +1,6 @@
 # WarmMeal AI API contract
 
-Phase 2 · API version `0.2.0` · The Last Algorithm
+Phase 3 · API version `0.3.0` · The Last Algorithm
 
 Run the [backend](../backend/README.md) locally. Use `http://127.0.0.1:8000` as the base URL. [Swagger UI](http://127.0.0.1:8000/docs) lets you send requests. [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) contains the machine-readable schemas.
 
@@ -11,8 +11,9 @@ Run the [backend](../backend/README.md) locally. Use `http://127.0.0.1:8000` as 
 | POST | `/api/v1/thermal/predict` | `PredictionRequest` | `PredictionResponse` |
 | POST | `/api/v1/thermal/curve` | `CurveRequest` | `CurveResponse` |
 | POST | `/api/v1/optimize` | `OptimizeRequest` | `OptimizeResponse` |
+| POST | `/api/v1/finance/analyze` | `FinanceRequest` | `FinanceResponse` |
 
-All five endpoints return HTTP 200 on success. Send JSON bodies with `Content-Type: application/json`. The GET endpoints take no query parameters or body. Local development requires no API key. The default browser origins are `http://localhost:5173` and `http://127.0.0.1:5173`.
+All six endpoints return HTTP 200 on success. Send JSON bodies with `Content-Type: application/json`. The GET endpoints take no query parameters or body. Local development requires no API key. The default browser origins are `http://localhost:5173` and `http://127.0.0.1:5173`. See the [React integration guide](FRONTEND_INTEGRATION.md) for field mappings and request code.
 
 **Data and model limits**  
 The demo uses fictional locations and vehicles, synthetic temperatures and example INR values. The thermal endpoints calculate results from the supplied numbers. They make no external calls. Display the model note with predictions. Insulation coefficients are illustrative assumptions until experimentally calibrated. Predicted temperatures do not establish food safety.
@@ -31,7 +32,7 @@ Host: 127.0.0.1:8000
 ```json
 {
   "status": "ok",
-  "version": "0.2.0"
+  "version": "0.3.0"
 }
 ```
 
@@ -757,6 +758,456 @@ Setting `speed_kmh` to zero in the example request gives HTTP 422.
 }
 ```
 
+## POST /api/v1/finance/analyze
+
+Send JSON to [http://127.0.0.1:8000/api/v1/finance/analyze](http://127.0.0.1:8000/api/v1/finance/analyze). The endpoint runs the baseline and optimiser once with the same available funds and prepared stock. Use the returned `routing` object for both map and comparison. The standalone [optimisation API](#post-apiv1optimize) retains its Phase 2 fields and behaviour.
+
+### FinanceRequest
+
+The currency is INR. Supply monetary inputs as finite JSON numbers in rupees with at most two fractional digits. The range is 0 to 1,000,000,000 inclusive, with a lower maximum of 1,000,000 for per-meal rates. Routing retains its own limits. Counts are integers from 0 to 30,000,000. Numeric strings, booleans in numeric fields and unknown properties give HTTP 422.
+
+| Field | Required | Meaning or default |
+| --- | --- | --- |
+| `routing` | Yes | Complete `OptimizeRequest` [above](#post-apiv1optimize), including the original `transport_budget_inr` cap and vehicle `cost_per_km_inr` rates |
+| `operational_budget_inr` | Yes | Total funds for this operation, including any money to hold in reserve |
+| `prepared_meals` | Yes | All prepared and packaged meals. May differ from shelter demand. Delivery counts come from routing. |
+| `food_cost_per_meal_inr`, `packaging_cost_per_meal_inr` | Yes | Separate unit prices for every prepared meal |
+| `fixed_expenses_inr` | No | Default 0. Exclude food, packaging and vehicle costs already priced per kilometre. |
+| `contingency_reserve_inr` | No | Default 0. Retained funds excluded from planned expenditure |
+| `actual_expenditure_inr` | No | Caller-reported total spend or null (default). Separate from all planning calculations. |
+| `target_meals` | No | Desired **total** deliveries or null (default). May exceed today's demand for a hypothetical expansion. |
+| `additional_capacity_cost_per_meal_inr` | No | Assumed incremental transport price per extra delivery or null (default). A price alone uses total shelter demand as the target. |
+| `donations` | No | Array of up to 500 synthetic `Donation` records, default `[]`. Each request supplies its own ledger. |
+
+Each `Donation` requires a unique `donation_id`, `donor_display_name`, positive `amount_inr`, valid calendar `date` string (`YYYY-MM-DD`), `funding_category` (`general`, `food`, `packaging`, `transport` or `operations`) and `status` (`confirmed` or `pending`). Optional `restricted_to` is a purpose string or null (default). IDs, display names and purposes are trimmed strings of 1–100 characters. A non-null purpose restricts funds to their category. Use fictional donors only.
+
+### Budget rules and formulas
+
+1. Multiply each unit price by prepared meals. Add food, packaging and fixed expenses to get the cost before transport.
+2. Subtract that cost and the reserve from the operational budget. Both planners use `min(requested transport cap, max(0, result))`. A deficit returns warnings and a funding gap. Free trips remain possible at a zero cap. The prepared count also caps deliveries across all vehicles. Capacity, deadlines, shared spending and whole-shelter constraints still apply.
+3. For each plan add the actual route calculation `transport_cost_inr` once to the common cost before transport. Round-trip vehicle charges already include returns. The budget cap, reserve, undelivered share, donations, reported actual spend and target estimates never enter this sum.
+4. Remaining budget equals operational budget minus planned expenditure. Balance after reserve equals remaining budget minus reserve. Utilisation is `100 × planned expenditure / operational budget`. Negative balances and utilisation above 100% are meaningful.
+5. Divide total planned expenditure by the relevant meal count for each average. Transport per delivered meal uses only route charges. Undelivered cost is `(prepared − delivered) × (food rate + packaging rate)`.
+6. Savings use `baseline transport − optimised transport` and `100 × savings / baseline transport`. A negative value means more spending. All fields called deltas use `optimised − baseline`. Always show the service note and delivery counts alongside monetary changes.
+
+### FinanceResponse
+
+All response properties below are present. Outside `routing`, INR and percentage values are **decimal strings with two places**, including amounts in ledger entries. Zero denominators return `null`. Decimal calculations round ratios half up at the end. Chart amounts are integer paise (100 paise = ₹1). Nested `routing` keeps the original numeric JSON types.
+
+| Top-level field | Shape and meaning |
+| --- | --- |
+| `currency` | Literal `"INR"` |
+| `budget_summary` | `operational_budget_inr`, `requested_transport_budget_inr`, `effective_transport_budget_inr`, `contingency_reserve_inr`, signed `remaining_budget_inr` and `balance_after_reserve_inr`, nullable `budget_utilization_pct` |
+| `planned_expenses` | `food_preparation_inr`, `packaging_inr`, `transportation_inr`, `fixed_expenses_inr`, `total_expenditure_inr` for the selected plan |
+| `actual_expenditure_inr` | Caller-reported amount or null if unknown. The API never infers actual spending from routes. |
+| `cost_metrics` | Integer `prepared_meals`, `delivered_meals`, `undelivered_meals`, amount `undelivered_food_and_packaging_inr` and nullable `cost_per_prepared_meal_inr`, `cost_per_delivered_meal_inr`, `transport_cost_per_delivered_meal_inr` |
+| `baseline_comparison` | Amounts `baseline_transport_cost_inr`, `optimized_transport_cost_inr`, signed `transport_savings_inr`, nullable `transport_savings_pct`, nullable `baseline_cost_per_delivered_meal_inr` and `optimized_cost_per_delivered_meal_inr`, `baseline_expenditure_inr`, `optimized_expenditure_inr` and signed `expenditure_delta_inr`. Signed integers `delivered_meals_delta`, `unserved_meals_delta`, `high_priority_meals_delta`. Boolean `coverage_changed` indicates a different set of served shelters. String `service_note` explains the comparison. |
+| `funding_shortfall` | `expenditure_shortfall_inr` = max(0, −remaining budget). `current_plan_including_reserve_inr` = max(0, −balance after reserve). `target` is null without a target or capacity price, otherwise the projection below. |
+| `donation_ledger` | `synthetic` is true. `entries` is the supplied array with canonical amounts and explicit nullable purposes. `confirmed_inr` = `available_unrestricted_inr` + sum of `restricted_by_category_inr` (object keyed by category). `pending_inr` is separate. No donation changes either budget. |
+| `warnings`, `recommendations`, `assumptions` | Arrays of strings for display. Rules use budget limits, stock, route blockers, service changes and target inputs. A transport unit cost warning compares it with the positive food plus packaging unit cost before rounding. |
+| `chart_data.expenses` | Array of `{category, amount_paise}`. Category is `food`, `packaging`, `transport` or `fixed`. |
+| `chart_data.plans` | Array of `{plan, transport_paise, expenditure_paise, delivered_meals, unserved_meals}`. Plan is `baseline` or `optimized`. All four measures are integers. |
+| `routing` | Full `OptimizeResponse` as above. `assumptions.transport_budget_inr` is the effective cap. In this endpoint only, `unserved_shelters[].reasons` may also include `prepared_meals` when remaining stock cannot supply the full shelter. |
+
+#### Target projection
+
+Current gaps are exact for the selected plan and supplied prices. A target is a separate scenario. It neither solves new routes nor establishes that the target can be reached. Extra preparation uses any existing surplus first. Extra capacity prices cover deliveries above the chosen plan.
+
+| `funding_shortfall.target` field | Type and rule |
+| --- | --- |
+| `basis` | `already_met` if deliveries cover the target, `estimated` if extra deliveries have a price, `lower_bound` if their price is unknown |
+| `target_meals` | Integer total requested or the implied demand |
+| `additional_meals_to_prepare`, `additional_meals_to_deliver` | Integers `max(0, target − prepared)` and `max(0, target − delivered)` |
+| `extra_preparation_and_packaging_inr` | Additional preparations × combined food and packaging rate |
+| `additional_capacity_cost_per_meal_inr` | Explicit price or null |
+| `additional_capacity_cost_inr` | Additional deliveries × price, zero if target met, null for unpriced extra deliveries |
+| `funding_shortfall_inr` | `max(0, extra preparation and packaging + priced extra capacity − balance after reserve)`. Includes any current gap. A lower bound omits unknown capacity costs. |
+| `transport_cap_increase_inr` | `max(0, chosen transport + extra capacity − requested transport cap)`, or null if unpriced. This is a change to the spending limit. Adding it to the funding gap would double-count resources. |
+
+### Complete finance example
+
+All costs and donations here are synthetic. This small example uses one demo vehicle and shelter. Both plans deliver 75 of 80 prepared meals, with zero unmet shelter demand. The five surplus meals cost ₹140 and are included in the ₹2,496.52 expenditure. The 100-meal target is hypothetical. It requires 20 additional preparations and 25 additional deliveries.
+
+```json
+{
+  "operational_budget_inr": 3000,
+  "prepared_meals": 80,
+  "food_cost_per_meal_inr": 25,
+  "packaging_cost_per_meal_inr": 3,
+  "fixed_expenses_inr": 150,
+  "contingency_reserve_inr": 250,
+  "donations": [
+    {
+      "donation_id": "DEMO-01",
+      "donor_display_name": "Demo Snowdrop Group",
+      "amount_inr": 2500.25,
+      "date": "2026-12-12",
+      "funding_category": "general",
+      "status": "confirmed"
+    },
+    {
+      "donation_id": "DEMO-02",
+      "donor_display_name": "Demo Pine Club",
+      "amount_inr": 700,
+      "date": "2026-12-13",
+      "funding_category": "transport",
+      "restricted_to": "Winter delivery mileage",
+      "status": "confirmed"
+    },
+    {
+      "donation_id": "DEMO-03",
+      "donor_display_name": "Demo Cedar Fund",
+      "amount_inr": 1250,
+      "date": "2026-12-14",
+      "funding_category": "food",
+      "restricted_to": "Meal ingredients",
+      "status": "pending"
+    }
+  ],
+  "routing": {
+    "initial_temp_c": 80,
+    "ambient_temp_c": 5,
+    "target_temp_c": 60,
+    "kitchen": {
+      "id": "K01",
+      "name": "Demo Hearth Kitchen",
+      "latitude": 28.6304,
+      "longitude": 77.2177
+    },
+    "shelters": [
+      {
+        "id": "S01",
+        "name": "Demo Marigold House",
+        "latitude": 28.6462,
+        "longitude": 77.2118,
+        "demand_meals": 75,
+        "priority": "high",
+        "service_minutes": 6
+      }
+    ],
+    "vehicles": [
+      {
+        "id": "V01",
+        "capacity_meals": 160,
+        "cost_per_km_inr": 24,
+        "insulation_type": "thermal_carrier"
+      }
+    ],
+    "transport_budget_inr": 900,
+    "speed_kmh": 20,
+    "road_distance_factor": 1.2,
+    "solver_time_limit_seconds": 3
+  },
+  "target_meals": 100,
+  "additional_capacity_cost_per_meal_inr": 2
+}
+```
+
+<details>
+<summary>Expand the complete HTTP 200 response, including chart data, ledger and routes</summary>
+
+```json
+{
+  "currency": "INR",
+  "budget_summary": {
+    "operational_budget_inr": "3000.00",
+    "requested_transport_budget_inr": "900.00",
+    "effective_transport_budget_inr": "360.00",
+    "contingency_reserve_inr": "250.00",
+    "remaining_budget_inr": "503.48",
+    "balance_after_reserve_inr": "253.48",
+    "budget_utilization_pct": "83.22"
+  },
+  "planned_expenses": {
+    "food_preparation_inr": "2000.00",
+    "packaging_inr": "240.00",
+    "transportation_inr": "106.52",
+    "fixed_expenses_inr": "150.00",
+    "total_expenditure_inr": "2496.52"
+  },
+  "actual_expenditure_inr": null,
+  "cost_metrics": {
+    "prepared_meals": 80,
+    "delivered_meals": 75,
+    "undelivered_meals": 5,
+    "undelivered_food_and_packaging_inr": "140.00",
+    "cost_per_prepared_meal_inr": "31.21",
+    "cost_per_delivered_meal_inr": "33.29",
+    "transport_cost_per_delivered_meal_inr": "1.42"
+  },
+  "baseline_comparison": {
+    "baseline_transport_cost_inr": "106.52",
+    "optimized_transport_cost_inr": "106.52",
+    "transport_savings_inr": "0.00",
+    "transport_savings_pct": "0.00",
+    "baseline_cost_per_delivered_meal_inr": "33.29",
+    "optimized_cost_per_delivered_meal_inr": "33.29",
+    "baseline_expenditure_inr": "2496.52",
+    "optimized_expenditure_inr": "2496.52",
+    "expenditure_delta_inr": "0.00",
+    "delivered_meals_delta": 0,
+    "unserved_meals_delta": 0,
+    "high_priority_meals_delta": 0,
+    "coverage_changed": false,
+    "service_note": "Equal total and high-priority meal counts. The shelters served may differ."
+  },
+  "funding_shortfall": {
+    "expenditure_shortfall_inr": "0.00",
+    "current_plan_including_reserve_inr": "0.00",
+    "target": {
+      "basis": "estimated",
+      "target_meals": 100,
+      "additional_meals_to_prepare": 20,
+      "additional_meals_to_deliver": 25,
+      "extra_preparation_and_packaging_inr": "560.00",
+      "additional_capacity_cost_per_meal_inr": "2.00",
+      "additional_capacity_cost_inr": "50.00",
+      "funding_shortfall_inr": "356.52",
+      "transport_cap_increase_inr": "0.00"
+    }
+  },
+  "donation_ledger": {
+    "synthetic": true,
+    "entries": [
+      {
+        "donation_id": "DEMO-01",
+        "donor_display_name": "Demo Snowdrop Group",
+        "amount_inr": "2500.25",
+        "date": "2026-12-12",
+        "funding_category": "general",
+        "restricted_to": null,
+        "status": "confirmed"
+      },
+      {
+        "donation_id": "DEMO-02",
+        "donor_display_name": "Demo Pine Club",
+        "amount_inr": "700.00",
+        "date": "2026-12-13",
+        "funding_category": "transport",
+        "restricted_to": "Winter delivery mileage",
+        "status": "confirmed"
+      },
+      {
+        "donation_id": "DEMO-03",
+        "donor_display_name": "Demo Cedar Fund",
+        "amount_inr": "1250.00",
+        "date": "2026-12-14",
+        "funding_category": "food",
+        "restricted_to": "Meal ingredients",
+        "status": "pending"
+      }
+    ],
+    "confirmed_inr": "3200.25",
+    "pending_inr": "1250.00",
+    "available_unrestricted_inr": "2500.25",
+    "restricted_by_category_inr": {
+      "transport": "700.00"
+    }
+  },
+  "warnings": [
+    "The operational budget limits transport to INR 360.00.",
+    "5 prepared meals remain undelivered."
+  ],
+  "recommendations": [
+    "Review unserved shelters and match the batch size to feasible deliveries.",
+    "Budget an estimated INR 356.52 more for the target, including the current gap.",
+    "Verify target demand and route feasibility before committing extra funds."
+  ],
+  "chart_data": {
+    "expenses": [
+      {
+        "category": "food",
+        "amount_paise": 200000
+      },
+      {
+        "category": "packaging",
+        "amount_paise": 24000
+      },
+      {
+        "category": "transport",
+        "amount_paise": 10652
+      },
+      {
+        "category": "fixed",
+        "amount_paise": 15000
+      }
+    ],
+    "plans": [
+      {
+        "plan": "baseline",
+        "transport_paise": 10652,
+        "expenditure_paise": 249652,
+        "delivered_meals": 75,
+        "unserved_meals": 0
+      },
+      {
+        "plan": "optimized",
+        "transport_paise": 10652,
+        "expenditure_paise": 249652,
+        "delivered_meals": 75,
+        "unserved_meals": 0
+      }
+    ]
+  },
+  "assumptions": [
+    "Both plans prepare and package the same stock. Undelivered costs are already included.",
+    "Transport includes vehicle rates and returns once. Fixed costs must exclude these charges.",
+    "Reserves reduce spending capacity. Actual expenditure is separately reported by the caller.",
+    "Synthetic donations are informational and never change the operational budget.",
+    "Current gaps use the selected routes. Targets extrapolate extra costs without routing them.",
+    "Ratios round half up to two decimals. A zero denominator gives null."
+  ],
+  "routing": {
+    "solver_status": "OPTIMAL",
+    "solver_stages": {
+      "unserved_penalty": "OPTIMAL",
+      "transport_cost": "OPTIMAL",
+      "distance": "OPTIMAL"
+    },
+    "optimality_proven": true,
+    "solution_source": "ortools",
+    "kitchen": {
+      "id": "K01",
+      "name": "Demo Hearth Kitchen",
+      "latitude": 28.6304,
+      "longitude": 77.2177
+    },
+    "optimized": {
+      "service_status": "full",
+      "routes": [
+        {
+          "vehicle_id": "V01",
+          "available": true,
+          "capacity_meals": 160,
+          "delivered_meals": 75,
+          "utilization_pct": 46.88,
+          "insulation_type": "thermal_carrier",
+          "cooling_coefficient_per_minute": 0.004,
+          "deadline_status": "finite",
+          "max_delivery_minutes": 77.53873207595989,
+          "stops": [
+            {
+              "id": "S01",
+              "name": "Demo Marigold House",
+              "latitude": 28.6462,
+              "longitude": 77.2118,
+              "priority": "high",
+              "delivered_meals": 75,
+              "service_minutes": 6,
+              "estimated_leg_km": 2.219,
+              "estimated_arrival_minutes": 6.666666666666667,
+              "predicted_temp_c": 78.02643120148588
+            }
+          ],
+          "estimated_distance_km": 4.438,
+          "estimated_return_minutes": 19.333333333333332,
+          "transport_cost_inr": 106.52
+        }
+      ],
+      "delivered_meals": 75,
+      "high_priority_meals_delivered": 75,
+      "unserved_meals": 0,
+      "unserved_shelters": [],
+      "estimated_distance_km": 4.438,
+      "transport_cost_inr": 106.52,
+      "remaining_budget_inr": 253.48,
+      "minimum_arrival_temp_c": 78.02643120148588,
+      "thermal_warnings": [],
+      "budget_warnings": [],
+      "constraint_violations": []
+    },
+    "baseline": {
+      "service_status": "full",
+      "routes": [
+        {
+          "vehicle_id": "V01",
+          "available": true,
+          "capacity_meals": 160,
+          "delivered_meals": 75,
+          "utilization_pct": 46.88,
+          "insulation_type": "thermal_carrier",
+          "cooling_coefficient_per_minute": 0.004,
+          "deadline_status": "finite",
+          "max_delivery_minutes": 77.53873207595989,
+          "stops": [
+            {
+              "id": "S01",
+              "name": "Demo Marigold House",
+              "latitude": 28.6462,
+              "longitude": 77.2118,
+              "priority": "high",
+              "delivered_meals": 75,
+              "service_minutes": 6,
+              "estimated_leg_km": 2.219,
+              "estimated_arrival_minutes": 6.666666666666667,
+              "predicted_temp_c": 78.02643120148588
+            }
+          ],
+          "estimated_distance_km": 4.438,
+          "estimated_return_minutes": 19.333333333333332,
+          "transport_cost_inr": 106.52
+        }
+      ],
+      "delivered_meals": 75,
+      "high_priority_meals_delivered": 75,
+      "unserved_meals": 0,
+      "unserved_shelters": [],
+      "estimated_distance_km": 4.438,
+      "transport_cost_inr": 106.52,
+      "remaining_budget_inr": 253.48,
+      "minimum_arrival_temp_c": 78.02643120148588,
+      "thermal_warnings": [],
+      "budget_warnings": [],
+      "constraint_violations": []
+    },
+    "comparison": {
+      "delivered_meals_delta": 0,
+      "high_priority_meals_delta": 0,
+      "unserved_meals_delta": 0,
+      "estimated_distance_km_delta": 0,
+      "transport_cost_inr_delta": 0,
+      "minimum_arrival_temp_c_delta": 0,
+      "constraint_violations_delta": 0,
+      "note": "Equal total and high-priority meal counts. The shelters served may differ."
+    },
+    "assumptions": {
+      "initial_temp_c": 80,
+      "ambient_temp_c": 5,
+      "target_temp_c": 60,
+      "speed_kmh": 20,
+      "road_distance_factor": 1.2,
+      "transport_budget_inr": 360,
+      "solver_time_limit_seconds": 3,
+      "distance_note": "Estimated Haversine distance times a factor. No road or traffic data.",
+      "timing_note": "Simultaneous departures. Earlier service counts toward each arrival.",
+      "cost_note": "Travel only, including the kitchen return. Each leg rounds up to one paisa.",
+      "delivery_note": "One trip per available vehicle. Whole shelters only.",
+      "model_note": "Insulation presets are illustrative assumptions until experimentally calibrated. Predicted temperatures do not establish food safety."
+    }
+  }
+}
+```
+
+</details>
+
+### Invalid finance input
+
+In the example above change `food_cost_per_meal_inr` to `25.001`. The API returns HTTP 422.
+
+```json
+{
+  "detail": [
+    {
+      "loc": ["body", "food_cost_per_meal_inr"],
+      "msg": "Value error, Supply INR amounts in whole paise.",
+      "type": "value_error"
+    }
+  ]
+}
+```
+
+A valid request with a funding deficit or zero deliveries returns HTTP 200. Show `warnings`, `funding_shortfall` and route reasons. See the [six calculated demo scenarios](../backend/README.md#financial-demonstration) and [React field mappings](FRONTEND_INTEGRATION.md).
+
 ## Errors
 
 A POST request with invalid fields or malformed JSON returns HTTP 422. For example, sending this body to `POST /api/v1/thermal/predict` requests a negative time.
@@ -791,4 +1242,4 @@ An unknown path returns HTTP 404 with `{"detail":"Not Found"}`. An unsupported m
 
 ## Availability
 
-Only the five listed routes are implemented. Full financial analytics, live weather and Copilot are planned for later phases. No AWS services, external weather feed or payments are connected.
+The six listed routes run locally. There is no cloud persistence, external weather feed, payment processing or banking connection.

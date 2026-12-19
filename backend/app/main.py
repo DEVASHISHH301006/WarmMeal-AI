@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .config import APP_VERSION, CORS_ORIGINS, MODEL_NOTE
-from .routers import demo, optimize, thermal
+from .routers import demo, finance, optimize, thermal
 from .schemas import HealthResponse, ValidationErrorResponse, ValidationIssue
 
 app = FastAPI(
@@ -14,7 +14,7 @@ app = FastAPI(
     version=APP_VERSION,
     description=(
         "Deliver warmth. Optimise resources. Maximise impact.\n\n"
-        "Synthetic demo data, thermal predictions and constrained vehicle routing. " + MODEL_NOTE
+        "Synthetic demo data, thermal predictions, vehicle routing and INR budget analysis. " + MODEL_NOTE
     ),
 )
 app.add_middleware(
@@ -46,3 +46,4 @@ def health() -> HealthResponse:
 app.include_router(demo.router, prefix="/api/v1")
 app.include_router(thermal.router, prefix="/api/v1")
 app.include_router(optimize.router, prefix="/api/v1")
+app.include_router(finance.router, prefix="/api/v1")
