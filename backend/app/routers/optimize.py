@@ -6,9 +6,11 @@ from typing import Annotated
 from fastapi import APIRouter, Body
 
 from ..config import DATA_DIR
-from ..routing_schemas import OptimizeRequest, OptimizeResponse
+from ..routing_schemas import OptimizeRequest
 from ..schemas import ValidationErrorResponse
 from ..services.optimizer import optimize
+from ..services.weather import resolve_request
+from ..weather_schemas import OptimizeInput, OptimizeResult
 from .demo import DEMO
 
 router = APIRouter(tags=["Routing"])
@@ -33,11 +35,14 @@ def _examples() -> dict:
 
 
 @router.post(
-    "/optimize", response_model=OptimizeResponse,
+    "/optimize", response_model=OptimizeResult,
     responses={422: {"model": ValidationErrorResponse, "description": "Invalid request"}},
 )
 def plan_routes(
-    request: Annotated[OptimizeRequest, Body(openapi_examples=_examples())],
-) -> OptimizeResponse:
+    request: Annotated[OptimizeInput, Body(openapi_examples=_examples())],
+) -> OptimizeResult:
     """Compare whole-shelter routes with a feasible nearest-neighbour baseline."""
-    return optimize(request)
+    data, context = resolve_request(request, OptimizeRequest)
+    return OptimizeResult(
+        **optimize(data).model_dump(), temperature_context=context if request.weather else None
+    )

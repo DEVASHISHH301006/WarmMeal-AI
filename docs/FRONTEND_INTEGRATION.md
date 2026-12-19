@@ -10,89 +10,148 @@ Start [the local FastAPI backend](../backend/README.md#run-on-windows) on port 8
 | POST `http://127.0.0.1:8000/api/v1/thermal/curve` | Temperature time series |
 | POST `http://127.0.0.1:8000/api/v1/optimize` | Routing-only comparison and map |
 | POST `http://127.0.0.1:8000/api/v1/finance/analyze` | Budget dashboard, ledger, funding gaps **and** corresponding routes |
+| GET `http://127.0.0.1:8000/api/v1/weather?latitude=28.6304&longitude=77.2177` | Weather card and 24 hourly temperatures |
+| POST `http://127.0.0.1:8000/api/v1/weather/compare` | Disruption comparison and affected shelters |
 
 See [full JSON and validation rules](API_CONTRACT.md), [Swagger examples](http://127.0.0.1:8000/docs) and [OpenAPI](http://127.0.0.1:8000/openapi.json). All successful operations return HTTP 200. Use POST on form submission. Keep the previous result labelled with its original inputs until a new response arrives. Cancel superseded requests or ignore stale responses.
 
-## Request code
+## From mock data to backend state
 
-The following functions can live in a React API module. Set `VITE_API_BASE_URL` to the origin without `/api/v1` if the backend runs elsewhere. The finance defaults reproduce synthetic example A without donations. Use fictional donor records only.
+1. Start with `GET /health`, then fetch `/api/v1/demo` once. Populate editable inputs with the synthetic kitchen, shelters, vehicles and temperatures. Keep the original form data separate from computed results.
+2. Use the kitchen coordinates for the weather widget or supply another explicit point. Keep manual mode usable if the weather lookup fails. Only offer a demo fallback after the user opts in. Never send both a manual temperature and a live selector.
+3. On **Calculate**, send a single financial request. Store the returned `report`, use `report.routing` for the map and bind all charts and cards to this same response. Use the standalone optimiser only for a routing-only screen.
+4. On **Recalculate**, resubmit the edited inputs. A lookup alone does not change an existing plan. Check `report.temperature_context` for the temperature and source actually used. A valid cache hit can reuse the same observation until expiration.
+5. Use the thermal endpoints for standalone previews. For an existing delivery map, use its own stop temperatures. For a curve matching a saved plan, pass the plan's numeric `report.routing.assumptions.ambient_temp_c` as a manual preview and display the original plan's weather timestamp beside it.
+6. On **Compare**, send the original financial input and the requested hypothetical temperatures. Display the returned reference alongside the scenarios. A later comparison can have a newer reference reading. Check the timestamps before relating it to a previous dashboard.
+
+## Axios integration module
+
+The example uses Axios 1.x and Vite. If needed, the frontend developer can add `axios` to the React project with `npm install axios`. Set `VITE_API_BASE_URL` to the backend origin without `/api/v1`. The default is local. Keep this module in the frontend's service layer. The costs in `demoCosts` are synthetic example A assumptions. Replace them with form values and use fictional donation records only.
 
 ```js
-const base = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "")
+import axios from "axios"
 
-export async function api(path, body, signal) {
-  const options = body === undefined
-    ? { method: "GET", signal }
-    : {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal
-      }
-  const response = await fetch(base + path, options)
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    const message = Array.isArray(error.detail)
-      ? error.detail.map(issue => [issue.loc.slice(1).join("."), issue.msg].filter(Boolean).join(" — ")).join("\n")
-      : error.detail || "HTTP " + response.status
-    throw new Error(message)
-  }
-  return response.json()
-}
+const http = axios.create({
+  baseURL: import.meta.env?.VITE_API_BASE_URL || "http://127.0.0.1:8000",
+  timeout: 35000
+})
 
-export function routingInput(demo) {
-  const { kitchen, shelters, vehicles, transport_budget_inr,
-          initial_temp_c, ambient_temp_c, target_temp_c } = demo
-  return {
-    kitchen, shelters, vehicles, transport_budget_inr,
-    initial_temp_c, ambient_temp_c, target_temp_c,
-    speed_kmh: 20, road_distance_factor: 1.2, solver_time_limit_seconds: 3
-  }
-}
-
-export async function loadDashboard(signal) {
+export async function startDashboard(signal) {
   const [health, demo] = await Promise.all([
-    api("/health", undefined, signal),
-    api("/api/v1/demo", undefined, signal)
+    http.get("/health", { signal }),
+    http.get("/api/v1/demo", { signal })
   ])
-  const routing = routingInput(demo)
-  const report = await api("/api/v1/finance/analyze", {
-    routing,
-    operational_budget_inr: 12500,
-    prepared_meals: 365,
-    food_cost_per_meal_inr: 25,
-    packaging_cost_per_meal_inr: 3,
-    fixed_expenses_inr: 500,
-    contingency_reserve_inr: 500,
-    donations: []
-  }, signal)
-  return { health, demo, report, routes: report.routing }
+  return { health: health.data, demo: demo.data }
 }
 
-export async function thermalPreview(demo, vehicle, signal) {
-  const { initial_temp_c, ambient_temp_c, target_temp_c } = demo
+export async function getWeather({ latitude, longitude }, signal) {
+  const params = { latitude, longitude }
+  return (await http.get("/api/v1/weather", { params, signal })).data
+}
+
+export const manual = ambient_temp_c => ({ ambient_temp_c, weather: { source: "manual" } })
+export const demoFallback = temperature_c => ({ weather: { source: "demo_fallback", temperature_c } })
+export const liveAt = ({ latitude, longitude }, fallback_temp_c) => ({
+  weather: { source: "live", latitude, longitude, fallback_temp_c }
+})
+
+export const demoCosts = {
+  operational_budget_inr: 12500, prepared_meals: 365,
+  food_cost_per_meal_inr: 25, packaging_cost_per_meal_inr: 3,
+  fixed_expenses_inr: 500, contingency_reserve_inr: 500, donations: []
+}
+
+export function buildPlan(form, ambient, costs) {
+  const { kitchen, shelters, vehicles, transport_budget_inr, initial_temp_c,
+          target_temp_c, speed_kmh = 20, road_distance_factor = 1.2,
+          solver_time_limit_seconds = 3 } = form
+  return {
+    ...costs,
+    routing: {
+      kitchen, shelters, vehicles, transport_budget_inr, initial_temp_c,
+      target_temp_c, speed_kmh, road_distance_factor, solver_time_limit_seconds,
+      ...ambient
+    }
+  }
+}
+
+export async function preview(plan, vehicle, signal) {
+  const { initial_temp_c, target_temp_c, ambient_temp_c, weather } = plan.routing
   const input = {
-    initial_temp_c, ambient_temp_c, target_temp_c,
+    initial_temp_c, target_temp_c, ambient_temp_c, weather,
     insulation_type: vehicle.insulation_type,
     cooling_coefficient_per_minute: vehicle.cooling_coefficient_per_minute
   }
   const [prediction, curve] = await Promise.all([
-    api("/api/v1/thermal/predict", { ...input, elapsed_minutes: 30 }, signal),
-    api("/api/v1/thermal/curve", { ...input, duration_minutes: 60, step_minutes: 5 }, signal)
+    http.post("/api/v1/thermal/predict", { ...input, elapsed_minutes: 30 }, { signal }),
+    http.post("/api/v1/thermal/curve", { ...input, duration_minutes: 60, step_minutes: 5 }, { signal })
   ])
-  return { prediction, curve }
+  return { prediction: prediction.data, curve: curve.data }
 }
 
-export function routesOnly(demo, signal) {
-  return api("/api/v1/optimize", routingInput(demo), signal)
+export async function routesOnly(plan, signal) {
+  return (await http.post("/api/v1/optimize", plan.routing, { signal })).data
+}
+
+export async function analyze(plan, signal) {
+  return (await http.post("/api/v1/finance/analyze", plan, { signal })).data
+}
+
+export async function compare(plan, scenario_temperatures_c, signal) {
+  const input = { plan, scenario_temperatures_c }
+  return (await http.post("/api/v1/weather/compare", input, { signal, timeout: 90000 })).data
+}
+
+export function errorMessage(error) {
+  if (axios.isCancel(error)) return null
+  const detail = error.response?.data?.detail
+  if (Array.isArray(detail)) {
+    return detail.map(issue =>
+      [issue.loc.slice(1).join("."), issue.msg].filter(Boolean).join(" — ")
+    ).join("\n")
+  }
+  return detail || error.message || "The backend could not be reached."
 }
 ```
 
-In a React effect, pass an `AbortController` signal to `loadDashboard`, store its resolved object in state and abort in cleanup. Ignore `AbortError`. Use `routesOnly` for a standalone routing screen. For the combined dashboard always use `report.routing`. A second optimisation can have a different budget or meal supply.
+### Example calls
 
-**Inputs.** Convert nonempty numeric form fields to finite JSON numbers before posting. Reject fractional counts and rates with more than two decimal places. Empty optional amounts can be omitted. The request uses `routing.transport_budget_inr` for the original fleet cap. The operational budget, preparation count, prices and optional `target_meals`, `additional_capacity_cost_per_meal_inr`, `actual_expenditure_inr` and `donations` are siblings of `routing`. Send the selected temperature preset or the custom coefficient, with at most one non-null. Keep `synthetic`, `description`, `model_note` and the preset dictionary out of routing requests.
+Use `startDashboard` in a mount effect. Create an `AbortController` for that effect and call `controller.abort()` in cleanup. Give each submitted calculation its own controller, cancel the previous request and ignore cancelled results. Keep a failed weather card independent of the main form. These example calls illustrate separate user actions.
 
-**Errors.** HTTP 422 returns `detail[].loc`, `msg` and `type`. Drop the initial `body` path element to identify a field such as `routing.vehicles.0.cost_per_km_inr`. An empty path describes the whole form. Display request failures separately from valid HTTP 200 plans with warnings, no deliveries or a budget gap.
+```js
+const { health, demo } = await startDashboard(signal)
+const plan = buildPlan(demo, manual(demo.ambient_temp_c), demoCosts)
+const report = await analyze(plan, signal)
+const routes = report.routing
+const { prediction, curve } = await preview(plan, demo.vehicles[0], signal)
+const disruption = await compare(plan, [-10, 0], signal)
+
+// On the weather tab or after the user chooses live conditions
+const weather = await getWeather(demo.kitchen, signal)
+const livePlan = buildPlan(demo, liveAt(demo.kitchen), demoCosts)
+const liveReport = await analyze(livePlan, signal)
+// For explicit fallback permission use liveAt(demo.kitchen, 5).
+// For a fully offline demonstration use demoFallback(5).
+```
+
+**Inputs.** Convert nonempty numeric fields to finite JSON numbers. Reject fractional meal counts and rates with more than two decimal places. Do not coerce empty fields to zero. Send the original fleet cap in `routing.transport_budget_inr`. Send financial values including optional `target_meals`, `additional_capacity_cost_per_meal_inr`, `actual_expenditure_inr` and `donations` beside `routing`. Use either the insulation preset or the custom coefficient. Keep `synthetic`, `description`, `model_note` and the preset dictionary out of requests. Output ledger amounts are decimal strings. Convert them back to numbers before resubmitting edited records.
+
+**Errors.** HTTP 422 returns `detail[].loc`, `msg` and `type`. Drop the initial `body` or `query` to identify a form field. An empty path describes the whole form. HTTP 502 (`invalid_weather`) and 503 (`weather_timeout` or `weather_unavailable`) return `{code, detail}`. Show the error with retry, manual and explicitly selected demo options. With an opted-in fallback a failed fetch can produce HTTP 200, so always inspect the resolved source. Preserve warnings for a valid plan with no deliveries or a budget deficit.
+
+## Weather and comparison fields
+
+| Widget | Field mapping |
+| --- | --- |
+| Weather card | `weather.current.temperature_c` (air °C), `apparent_temperature_c` (feels-like °C), `relative_humidity_pct`, `wind_speed_kmh` and `weather_code` (WMO). Show attribution to [Open-Meteo](https://open-meteo.com/). Only air temperature feeds cooling. |
+| Location and time | `weather.latitude` and `weather.longitude` are the requested point. Render `weather.observed_at` and `weather.fetched_at` separately. Both are UTC. Use `new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: weather.timezone }).format(new Date(weather.observed_at))`. |
+| Forecast plot | `weather.hourly[]` gives 24 ordered pairs of `time` (UTC) and `temperature_c` (°C). Use epoch milliseconds for x and Celsius for y. Keep this plot separate from the meal cooling curve. |
+| Weather freshness | `weather.source`, `weather.fetch_status` (`fresh` or `cached`), `weather.warnings[]`. Fresh describes a provider fetch. A cached reading retains both original timestamps. Show age and label it cached. |
+| Calculated plan | Read `temperature_context` at the top level of prediction, curve, optimisation, finance or comparison results. Show its `source` (`manual`, `live`, `cached`, `demo_fallback`), `ambient_temp_c`, `resolved_at`, `warnings[]` and `assumption`. Its `weather` is the matching snapshot or null. Old numeric-only calls omit the context and imply manual mode. |
+| Comparison columns | `disruption.reference` and `disruption.scenarios[].plan` contain `ambient_temp_c`, `service_status`, `solution_source`, `optimality_proven`, `delivered_meals`, `unserved_meals`, `high_priority_meals_delivered`, `minimum_arrival_temp_c`, `transport_cost_inr`, `total_expenditure_inr` and `cost_per_delivered_meal_inr`. Label every scenario as hypothetical. Render `disruption.note`. |
+| Map and deadlines | Join `planSummary.arrival_temp_c_by_shelter` to `demo.shelters[].id` and `deadline_minutes_by_vehicle` to vehicle IDs. For each `scenario.delta`, highlight `newly_served` and `no_longer_served` IDs. Only common shelter IDs have temperature deltas. Use a full finance response to draw a route. |
+| Disruption charts | `scenario.delta` contains signed changes in all three meal counts, both temperature measures, deadlines and all three INR amounts. Direction is scenario minus reference. Null means unavailable. Pair changes in expenditure with coverage. |
+
+For the weather map use `[weather.latitude, weather.longitude]` in Leaflet. For a stop sequence, use the `routes` mapping below. The [contract](API_CONTRACT.md#temperature-selection) includes exact mode payloads, full weather and comparison JSON and units.
 
 ## Health, demo and thermal fields
 

@@ -10,7 +10,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = BACKEND_DIR / "data"
 load_dotenv(BACKEND_DIR / ".env")
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
+WEATHER_CACHE_TTL_SECONDS = int(os.getenv("WARMMEAL_WEATHER_CACHE_TTL_SECONDS", "300"))
+if WEATHER_CACHE_TTL_SECONDS < 0:
+    raise ValueError("WARMMEAL_WEATHER_CACHE_TTL_SECONDS must be nonnegative.")
 CORS_ORIGINS = [
     origin.strip()
     for origin in os.getenv(

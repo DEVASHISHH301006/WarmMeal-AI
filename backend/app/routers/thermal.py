@@ -6,12 +6,12 @@ from fastapi import APIRouter, Body
 
 from ..schemas import (
     CurveRequest,
-    CurveResponse,
     PredictionRequest,
-    PredictionResponse,
     ValidationErrorResponse,
 )
 from ..services.thermal import predict_arrival, temperature_curve
+from ..services.weather import resolve_request
+from ..weather_schemas import CurveInput, CurveResult, PredictionInput, PredictionResult
 
 router = APIRouter(
     prefix="/thermal",
@@ -30,17 +30,23 @@ def _demo_body(**times: int):
     )
 
 
-@router.post("/predict", response_model=PredictionResponse)
+@router.post("/predict", response_model=PredictionResult)
 def predict(
-    request: Annotated[PredictionRequest, _demo_body(elapsed_minutes=30)],
-) -> PredictionResponse:
+    request: Annotated[PredictionInput, _demo_body(elapsed_minutes=30)],
+) -> PredictionResult:
     """Predict temperature at arrival and the time remaining from packing to the target."""
-    return predict_arrival(request)
+    data, context = resolve_request(request, PredictionRequest)
+    return PredictionResult(
+        **predict_arrival(data).model_dump(), temperature_context=context if request.weather else None
+    )
 
 
-@router.post("/curve", response_model=CurveResponse)
+@router.post("/curve", response_model=CurveResult)
 def curve(
-    request: Annotated[CurveRequest, _demo_body(duration_minutes=60, step_minutes=30)],
-) -> CurveResponse:
+    request: Annotated[CurveInput, _demo_body(duration_minutes=60, step_minutes=30)],
+) -> CurveResult:
     """Sample a temperature curve from packing through the requested end time."""
-    return temperature_curve(request)
+    data, context = resolve_request(request, CurveRequest)
+    return CurveResult(
+        **temperature_curve(data).model_dump(), temperature_context=context if request.weather else None
+    )

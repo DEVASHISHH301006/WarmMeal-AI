@@ -1,22 +1,27 @@
 # WarmMeal AI API contract
 
-Phase 3 · API version `0.3.0` · The Last Algorithm
+Phase 4 · API version `0.4.0` · The Last Algorithm
 
 Run the [backend](../backend/README.md) locally. Use `http://127.0.0.1:8000` as the base URL. [Swagger UI](http://127.0.0.1:8000/docs) lets you send requests. [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) contains the machine-readable schemas.
 
-| Method | Path | Request | Success body |
+| Method | Local URL | Request (OpenAPI) | Success body (OpenAPI) |
 | --- | --- | --- | --- |
-| GET | `/health` | None | `HealthResponse` |
-| GET | `/api/v1/demo` | None | `DemoResponse` |
-| POST | `/api/v1/thermal/predict` | `PredictionRequest` | `PredictionResponse` |
-| POST | `/api/v1/thermal/curve` | `CurveRequest` | `CurveResponse` |
-| POST | `/api/v1/optimize` | `OptimizeRequest` | `OptimizeResponse` |
-| POST | `/api/v1/finance/analyze` | `FinanceRequest` | `FinanceResponse` |
+| GET | `http://127.0.0.1:8000/health` | None | `HealthResponse` |
+| GET | `http://127.0.0.1:8000/api/v1/demo` | None | `DemoResponse` |
+| GET | `http://127.0.0.1:8000/api/v1/weather?latitude=28.6304&longitude=77.2177` | Two query coordinates | `WeatherResponse` |
+| POST | `http://127.0.0.1:8000/api/v1/thermal/predict` | `PredictionInput` | `PredictionResult` |
+| POST | `http://127.0.0.1:8000/api/v1/thermal/curve` | `CurveInput` | `CurveResult` |
+| POST | `http://127.0.0.1:8000/api/v1/optimize` | `OptimizeInput` | `OptimizeResult` |
+| POST | `http://127.0.0.1:8000/api/v1/finance/analyze` | `FinanceInput` | `FinanceResult` |
+| POST | `http://127.0.0.1:8000/api/v1/weather/compare` | `DisruptionRequest` | `DisruptionResponse` |
 
-All six endpoints return HTTP 200 on success. Send JSON bodies with `Content-Type: application/json`. The GET endpoints take no query parameters or body. Local development requires no API key. The default browser origins are `http://localhost:5173` and `http://127.0.0.1:5173`. See the [React integration guide](FRONTEND_INTEGRATION.md) for field mappings and request code.
+All eight operations return HTTP 200 on success. Send POST bodies with `Content-Type: application/json`. GET requests have no body. Only the weather lookup takes query parameters. No local API key is required. Vite origins `http://localhost:5173` and `http://127.0.0.1:5173` are allowed by default. See the [React and Axios handoff](FRONTEND_INTEGRATION.md).
 
-**Data and model limits**  
-The demo uses fictional locations and vehicles, synthetic temperatures and example INR values. The thermal endpoints calculate results from the supplied numbers. They make no external calls. Display the model note with predictions. Insulation coefficients are illustrative assumptions until experimentally calibrated. Predicted temperatures do not establish food safety.
+The prediction, curve, optimisation and finance schemas below retain their original fields for manual clients. Their OpenAPI `Input` and `Result` types add optional weather selection and provenance. Requests without a weather selector preserve the original JSON response shape.
+
+**Data and model limits**
+
+The demo uses fictional locations and vehicles, synthetic temperatures and example INR values. Only the weather lookup and explicit live mode may contact Open-Meteo. Display the model note with predictions. Insulation coefficients are illustrative assumptions until experimentally calibrated. Predicted temperatures do not establish food safety.
 
 ## GET /health
 
@@ -32,7 +37,7 @@ Host: 127.0.0.1:8000
 ```json
 {
   "status": "ok",
-  "version": "0.3.0"
+  "version": "0.4.0"
 }
 ```
 
@@ -95,16 +100,188 @@ Use `[latitude, longitude]` for each Leaflet marker. Pass the selected vehicle's
 }
 ```
 
+## GET /api/v1/weather
+
+```http
+GET /api/v1/weather?latitude=28.6304&longitude=77.2177 HTTP/1.1
+Host: 127.0.0.1:8000
+```
+
+Both query parameters are required finite numbers in decimal degrees. `latitude` is in [−90, 90] and `longitude` in [−180, 180]. Pass the kitchen coordinates to use one representative point for a trip. Only coordinates and public weather options go to [Open-Meteo's Forecast API](https://open-meteo.com/en/docs). Display attribution to [Open-Meteo](https://open-meteo.com/) with weather data.
+
+| `WeatherResponse` field | JSON type, units and meaning |
+| --- | --- |
+| `latitude`, `longitude` | Requested coordinates as numbers in decimal degrees. The provider samples a weather model grid near this location. |
+| `source`, `fetch_status` | `"Open-Meteo"` and either `"fresh"` for a successful provider fetch or `"cached"` for a local cache hit |
+| `timezone` | IANA timezone string for local display. Actual timestamps are ISO 8601 UTC with `Z`. |
+| `observed_at` | Provider's current model time. This is a model estimate and carries no claim of a direct sensor measurement. |
+| `fetched_at` | Backend fetch timestamp, unchanged on cache hits |
+| `current.temperature_c`, `current.apparent_temperature_c` | Air temperature at 2 m and perceived temperature in °C, both numbers |
+| `current.relative_humidity_pct` | Relative humidity at 2 m, number from 0 to 100 |
+| `current.wind_speed_kmh` | Wind speed at 10 m, nonnegative number in km/h |
+| `current.weather_code` | Integer WMO condition code. See the [provider table](https://open-meteo.com/en/docs#weathervariables). |
+| `hourly` | 24 ordered objects with `time` (UTC timestamp) and `temperature_c` (number, °C). In fractional-offset zones the first forecast label can precede `observed_at` by more than an hour. Use `observed_at` to assess current conditions. |
+| `warnings` | Array of strings. Cache hits carry a warning. The lookup never generates synthetic readings. |
+
+The adapter requests `current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code`, `hourly=temperature_2m`, `forecast_hours=24`, `timezone=auto`, `timeformat=unixtime`, `temperature_unit=celsius` and `wind_speed_unit=kmh`. It validates required fields, units, finite numbers, timestamp alignment and forecast length. Provider air temperatures outside −100 to 70 °C fail a plausibility check. This check applies only to fetched air temperatures.
+
+There are at most two attempts, with a 2 s connection timeout, a 4 s read timeout per operation and a 200 ms pause before retrying network errors or HTTP 408, 500, 502, 503 or 504. Rate limits and malformed payloads are not retried. Cache entries use exact coordinate pairs, expire after `WARMMEAL_WEATHER_CACHE_TTL_SECONDS` (default 300, zero disables caching) and are limited to 128 per process. A model timestamp at least one hour old or more than five minutes in the future is rejected. Expired entries are never served on error.
+
+Open-Meteo [aligns the hourly range](https://github.com/open-meteo/open-meteo/blob/main/Sources/App/Helper/ForecastapiQuery.swift) using the whole-hour part of the offset, then applies the full offset for display. For example, at 00:15 IST the first point can be 23:00 IST the previous day. For gaps over an hour, the backend requires the precise expected starting time and checks the offset against the named timezone. It preserves the original Unix timestamps and requires exactly 3,600 seconds between consecutive points.
+
+### Recorded weather example
+
+This is a historical HTTP 200 capture at the demo coordinates from [Open-Meteo](https://open-meteo.com/). The `fresh` status describes the fetch at the recorded time. Use a new response for current conditions.
+
+```json
+{
+  "latitude": 28.6304,
+  "longitude": 77.2177,
+  "source": "Open-Meteo",
+  "fetch_status": "fresh",
+  "timezone": "Asia/Kolkata",
+  "observed_at": "2026-12-19T17:00:00Z",
+  "fetched_at": "2026-12-19T17:07:46.344074Z",
+  "current": {
+    "temperature_c": 13.6,
+    "apparent_temperature_c": 13.3,
+    "relative_humidity_pct": 82,
+    "wind_speed_kmh": 3.2,
+    "weather_code": 2
+  },
+  "hourly": [
+    {"time": "2026-12-19T16:30:00Z", "temperature_c": 13.6},
+    {"time": "2026-12-19T17:30:00Z", "temperature_c": 13.1},
+    {"time": "2026-12-19T18:30:00Z", "temperature_c": 12.6},
+    {"time": "2026-12-19T19:30:00Z", "temperature_c": 12.1},
+    {"time": "2026-12-19T20:30:00Z", "temperature_c": 11.5},
+    {"time": "2026-12-19T21:30:00Z", "temperature_c": 11.3},
+    {"time": "2026-12-19T22:30:00Z", "temperature_c": 11},
+    {"time": "2026-12-19T23:30:00Z", "temperature_c": 10.7},
+    {"time": "2026-12-20T00:30:00Z", "temperature_c": 10.4},
+    {"time": "2026-12-20T01:30:00Z", "temperature_c": 10.5},
+    {"time": "2026-12-20T02:30:00Z", "temperature_c": 11.8},
+    {"time": "2026-12-20T03:30:00Z", "temperature_c": 13.7},
+    {"time": "2026-12-20T04:30:00Z", "temperature_c": 15.9},
+    {"time": "2026-12-20T05:30:00Z", "temperature_c": 17.9},
+    {"time": "2026-12-20T06:30:00Z", "temperature_c": 19.3},
+    {"time": "2026-12-20T07:30:00Z", "temperature_c": 20.3},
+    {"time": "2026-12-20T08:30:00Z", "temperature_c": 20.7},
+    {"time": "2026-12-20T09:30:00Z", "temperature_c": 20.8},
+    {"time": "2026-12-20T10:30:00Z", "temperature_c": 20.2},
+    {"time": "2026-12-20T11:30:00Z", "temperature_c": 18.1},
+    {"time": "2026-12-20T12:30:00Z", "temperature_c": 17},
+    {"time": "2026-12-20T13:30:00Z", "temperature_c": 16.2},
+    {"time": "2026-12-20T14:30:00Z", "temperature_c": 15.5},
+    {"time": "2026-12-20T15:30:00Z", "temperature_c": 14.9}
+  ],
+  "warnings": []
+}
+```
+
+### Weather errors
+
+Bad coordinates or conflicting input modes give HTTP 422 with `detail[]` as described under [Errors](#errors). A provider failure returns `WeatherError` with strings `code` and `detail`. This applies to the lookup and all live calculations without an explicit fallback.
+
+| HTTP | Code | Behaviour |
+| --- | --- | --- |
+| 502 | `invalid_weather` | Missing, malformed, stale or inconsistent provider data |
+| 503 | `weather_timeout` | Provider timeout after retry |
+| 503 | `weather_unavailable` | Network or upstream HTTP error, including rate limiting |
+
+```json
+{"code":"weather_timeout","detail":"Open-Meteo timed out. Retry or use manual mode."}
+```
+
+## Temperature selection
+
+Add `weather` alongside `initial_temp_c` on either thermal endpoint or `/api/v1/optimize`. For finance use `routing.weather`. For comparisons use `plan.routing.weather`. The same rules apply at each location.
+
+| Mode | Input object fields at that location | Network |
+| --- | --- | --- |
+| Existing manual | `"ambient_temp_c": 5` and omitted or null `weather` | None. No new response fields. |
+| Explicit manual | `"ambient_temp_c": 5, "weather": {"source":"manual"}` | None. Includes provenance. |
+| Live | `"weather": {"source":"live","latitude":28.6304,"longitude":77.2177}` | Lookup or valid cache hit. Returns an explicit error if unavailable. |
+| Live with permission to fall back | Same live object plus numeric `fallback_temp_c` inside `weather` | On failure uses exactly that demo value, including zero, with a warning. Omitted or null disables fallback. |
+| Direct demonstration | `"weather": {"source":"demo_fallback","temperature_c":5}` | None. Always labelled as a demonstration. |
+
+Only manual mode accepts a non-null `ambient_temp_c`. Temperatures supplied by the caller must be finite numbers ≥ −273.15 °C. The live object requires both coordinates, using the same limits as the lookup. Supply numeric JSON values. Extra fields and conflicting selections give HTTP 422.
+
+With an explicit selector every successful calculation includes a top-level `temperature_context`. The comparison always includes it for its reference. All other response fields retain the units and shape documented below.
+
+| Context field | Type and meaning |
+| --- | --- |
+| `source` | `manual`, `live`, `cached` or `demo_fallback`. Use this resolved value for the label even if the requested source was live. |
+| `resolved_at` | UTC time of selection. Manual and demo values have no provider observation. |
+| `ambient_temp_c` | Actual number in °C passed to the model |
+| `weather` | Full `WeatherResponse` including `observed_at` and `fetched_at` for live and cached sources, otherwise null |
+| `warnings` | Strings describing cache use or fallback. These are separate from thermal and financial warnings. |
+| `assumption` | Explanation of constant air temperature. Wind, humidity, apparent temperature and the hourly series are display-only. |
+
+### Live prediction request
+
+```json
+{
+  "initial_temp_c": 80,
+  "target_temp_c": 60,
+  "elapsed_minutes": 30,
+  "weather": {"source":"live", "latitude":28.6304, "longitude":77.2177}
+}
+```
+
+### Explicit offline demonstration request and response
+
+```json
+{
+  "initial_temp_c": 80,
+  "target_temp_c": 60,
+  "weather": {
+    "source": "demo_fallback",
+    "temperature_c": 5
+  },
+  "elapsed_minutes": 30
+}
+```
+
+```json
+{
+  "temperature_context": {
+    "source": "demo_fallback",
+    "resolved_at": "2026-12-19T17:12:00.341823Z",
+    "ambient_temp_c": 5,
+    "weather": null,
+    "warnings": [
+      "Demonstration temperature selected. No weather was requested."
+    ],
+    "assumption": "The model holds air temperature constant throughout the trip. Apparent temperature, wind, humidity and hourly forecasts do not affect cooling."
+  },
+  "elapsed_minutes": 30,
+  "predicted_temp_c": 65.79381844776404,
+  "below_target": false,
+  "initial_temp_c": 80,
+  "ambient_temp_c": 5,
+  "target_temp_c": 60,
+  "insulation_type": "insulated_box",
+  "cooling_coefficient_per_minute": 0.007,
+  "coefficient_source": "illustrative_preset",
+  "deadline_status": "finite",
+  "max_delivery_minutes": 44.307846900548505,
+  "warnings": [],
+  "model_note": "Insulation presets are illustrative assumptions until experimentally calibrated. Predicted temperatures do not establish food safety."
+}
+```
+
 ## Shared thermal fields
 
 ### Inputs
 
-Both thermal POST requests require the first three fields. Send finite JSON numbers. Numeric strings, booleans and extra fields are rejected.
+Both thermal requests require initial and target temperatures plus an ambient source. Supply `ambient_temp_c` for manual mode or use the [weather selector](#temperature-selection). Send finite JSON numbers. Numeric strings, booleans and extra fields are rejected.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `initial_temp_c` | number ≥ −273.15 | Temperature in °C when packed at minute zero |
-| `ambient_temp_c` | number ≥ −273.15 | Constant surrounding temperature in °C |
+| `ambient_temp_c` | number ≥ −273.15 | Manual ambient °C, omitted in live and demonstration modes |
+| `weather` | optional object or null | [Temperature selection](#temperature-selection) |
 | `target_temp_c` | number ≥ −273.15 | Minimum planning target in °C chosen by the caller |
 | `insulation_type` | optional string or null | `basic_box`, `insulated_box` or `thermal_carrier` |
 | `cooling_coefficient_per_minute` | optional number ≥ 0.000000001 or null | Custom positive k in min⁻¹. The lower bound keeps time calculations numerically stable. |
@@ -230,7 +407,7 @@ To build an `OptimizeRequest` from `GET /api/v1/demo`, copy the kitchen, shelter
 | `shelters` | 1–30 demo shelters. Whole `demand_meals` from 1 to 1,000,000 and integer `service_minutes` from 0 to 1,440. Priority is `high`, `medium` or `low`. |
 | `vehicles` | 1–10 objects with a string `id`, integer `capacity_meals` from 1 to 1,000,000, and `cost_per_km_inr` from 0 to 10,000. Optional boolean `available` defaults to true. |
 | Vehicle insulation | Each vehicle accepts the thermal input options `insulation_type` or `cooling_coefficient_per_minute`. Omit both for `insulated_box`. Custom coefficients use min⁻¹. |
-| `initial_temp_c`, `ambient_temp_c`, `target_temp_c` | Required, same °C fields as the thermal endpoints. Shared across the fleet. |
+| `initial_temp_c`, `ambient_temp_c`, `target_temp_c`, `weather` | Same °C fields and optional [temperature selection](#temperature-selection) as thermal requests. One constant ambient temperature applies to all vehicles. |
 | `transport_budget_inr` | Required fleet-wide transport budget from 0 to 1,000,000,000 INR. Budget and per-km rates allow at most two decimal places. |
 | `speed_kmh` | Optional estimated speed in km/h from 1 to 150, default 20 |
 | `road_distance_factor` | Optional dimensionless multiplier from 1 to 3, default 1. The examples use 1.2. |
@@ -758,6 +935,338 @@ Setting `speed_kmh` to zero in the example request gives HTTP 422.
 }
 ```
 
+## POST /api/v1/weather/compare
+
+Send `DisruptionRequest` to `http://127.0.0.1:8000/api/v1/weather/compare`. The required `plan` is a complete [financial request](#post-apiv1financeanalyze). Its resolved temperature is the reference. Required `scenario_temperatures_c` is an array of 1–3 finite numeric °C values ≥ −273.15. These are always hypothetical. The reference can use any [temperature selection](#temperature-selection). For the synthetic winter demo, use 5 °C as the reference and −10 °C for severe cold.
+
+Each distinct temperature runs the same budget-constrained model with the same meal stock, fleet, priorities and route parameters. The calculation resolves live weather once. Each solve has its own `solver_time_limit_seconds`. The comparison looks at the selected plan for each temperature. For a map of a hypothetical plan, submit the same `plan` to finance with manual `routing.ambient_temp_c` set to that temperature and omit `routing.weather`.
+
+| `DisruptionResponse` field | Shape |
+| --- | --- |
+| `temperature_context` | Reference provenance as described above |
+| `reference` | `PlanSummary` at the resolved reference temperature |
+| `scenarios[]` | In request order, each object contains `source: "hypothetical"`, `plan` (`PlanSummary`) and `delta` (`DisruptionDelta`) |
+| `note` | String explaining the direction of the comparison and service trade-off |
+
+| `PlanSummary` fields | Types and units |
+| --- | --- |
+| `ambient_temp_c` | Number in °C |
+| `service_status`, `solution_source`, `optimality_proven` | `full`, `partial` or `none`. Source is `ortools` or `baseline_fallback`. Proof is boolean. |
+| `delivered_meals`, `unserved_meals`, `high_priority_meals_delivered` | Integer meal counts |
+| `deadline_minutes_by_vehicle` | Object keyed by vehicle ID with numeric minutes from packing or null for no finite deadline |
+| `arrival_temp_c_by_shelter` | Object keyed by served shelter ID with numeric predicted °C |
+| `minimum_arrival_temp_c` | Number in °C, null with no deliveries |
+| `transport_cost_inr`, `total_expenditure_inr`, `cost_per_delivered_meal_inr` | Decimal strings in INR with two places. The per-meal field is null at zero deliveries. |
+
+`DisruptionDelta` contains the three meal counts, both keyed objects, minimum arrival and all three INR fields above, each computed as **scenario minus reference**. It also returns `newly_served` and `no_longer_served` as arrays of shelter IDs. Arrival deltas include only common shelters. An undefined operand gives a null delta. Cost per delivered meal compares the reported two-decimal figures. Changed routes can raise the minimum arrival temperature while reducing coverage. Show meal changes alongside expenditure changes.
+
+### Complete disruption example
+
+Both the input temperatures and financial assumptions below are synthetic. The response is a calculated run. Time-limited solutions can vary.
+
+<details>
+<summary>Expand the complete request and HTTP 200 response</summary>
+
+```json
+{
+  "plan": {
+    "operational_budget_inr": 12500,
+    "prepared_meals": 365,
+    "food_cost_per_meal_inr": 25,
+    "packaging_cost_per_meal_inr": 3,
+    "fixed_expenses_inr": 500,
+    "contingency_reserve_inr": 500,
+    "donations": [
+      {
+        "donation_id": "DEMO-01",
+        "donor_display_name": "Demo Snowdrop Group",
+        "amount_inr": 2500.25,
+        "date": "2026-12-12",
+        "funding_category": "general",
+        "status": "confirmed"
+      },
+      {
+        "donation_id": "DEMO-02",
+        "donor_display_name": "Demo Pine Club",
+        "amount_inr": 700,
+        "date": "2026-12-13",
+        "funding_category": "transport",
+        "restricted_to": "Winter delivery mileage",
+        "status": "confirmed"
+      },
+      {
+        "donation_id": "DEMO-03",
+        "donor_display_name": "Demo Cedar Fund",
+        "amount_inr": 1250,
+        "date": "2026-12-14",
+        "funding_category": "food",
+        "restricted_to": "Meal ingredients",
+        "status": "pending"
+      }
+    ],
+    "routing": {
+      "initial_temp_c": 80,
+      "ambient_temp_c": 5,
+      "target_temp_c": 60,
+      "kitchen": {
+        "id": "K01",
+        "name": "Demo Hearth Kitchen",
+        "latitude": 28.6304,
+        "longitude": 77.2177
+      },
+      "shelters": [
+        {
+          "id": "S01",
+          "name": "Demo Marigold House",
+          "latitude": 28.6462,
+          "longitude": 77.2118,
+          "demand_meals": 75,
+          "priority": "high",
+          "service_minutes": 6
+        },
+        {
+          "id": "S02",
+          "name": "Demo Lantern Hall",
+          "latitude": 28.6634,
+          "longitude": 77.2281,
+          "demand_meals": 55,
+          "priority": "high",
+          "service_minutes": 5
+        },
+        {
+          "id": "S03",
+          "name": "Demo Sparrow Lodge",
+          "latitude": 28.6518,
+          "longitude": 77.1902,
+          "demand_meals": 45,
+          "priority": "medium",
+          "service_minutes": 4
+        },
+        {
+          "id": "S04",
+          "name": "Demo Amber Courtyard",
+          "latitude": 28.6221,
+          "longitude": 77.2434,
+          "demand_meals": 65,
+          "priority": "high",
+          "service_minutes": 6
+        },
+        {
+          "id": "S05",
+          "name": "Demo Jasmine Rest",
+          "latitude": 28.6058,
+          "longitude": 77.2356,
+          "demand_meals": 40,
+          "priority": "medium",
+          "service_minutes": 4
+        },
+        {
+          "id": "S06",
+          "name": "Demo Cedar Room",
+          "latitude": 28.6135,
+          "longitude": 77.2016,
+          "demand_meals": 35,
+          "priority": "low",
+          "service_minutes": 3
+        },
+        {
+          "id": "S07",
+          "name": "Demo Winter Garden",
+          "latitude": 28.6391,
+          "longitude": 77.1743,
+          "demand_meals": 50,
+          "priority": "medium",
+          "service_minutes": 5
+        }
+      ],
+      "vehicles": [
+        {
+          "id": "V01",
+          "capacity_meals": 160,
+          "cost_per_km_inr": 24,
+          "insulation_type": "thermal_carrier"
+        },
+        {
+          "id": "V02",
+          "capacity_meals": 130,
+          "cost_per_km_inr": 19,
+          "insulation_type": "insulated_box"
+        },
+        {
+          "id": "V03",
+          "capacity_meals": 100,
+          "cost_per_km_inr": 15,
+          "insulation_type": "basic_box"
+        }
+      ],
+      "transport_budget_inr": 900,
+      "speed_kmh": 20,
+      "road_distance_factor": 1.2,
+      "solver_time_limit_seconds": 3
+    }
+  },
+  "scenario_temperatures_c": [
+    -10,
+    0
+  ]
+}
+```
+
+```json
+{
+  "temperature_context": {
+    "source": "manual",
+    "resolved_at": "2026-12-19T17:11:59.664810Z",
+    "ambient_temp_c": 5,
+    "weather": null,
+    "warnings": [],
+    "assumption": "The model holds air temperature constant throughout the trip. Apparent temperature, wind, humidity and hourly forecasts do not affect cooling."
+  },
+  "reference": {
+    "ambient_temp_c": 5,
+    "service_status": "full",
+    "solution_source": "ortools",
+    "optimality_proven": true,
+    "delivered_meals": 365,
+    "unserved_meals": 0,
+    "high_priority_meals_delivered": 195,
+    "deadline_minutes_by_vehicle": {
+      "V01": 77.53873207595989,
+      "V02": 44.307846900548505,
+      "V03": 25.84624402531996
+    },
+    "arrival_temp_c_by_shelter": {
+      "S04": 77.164972316317,
+      "S05": 73.48545910325946,
+      "S06": 69.14983037530736,
+      "S01": 76.5804109800235,
+      "S02": 69.46063840312038,
+      "S03": 69.23113831127101,
+      "S07": 60.90691712360756
+    },
+    "minimum_arrival_temp_c": 60.90691712360756,
+    "transport_cost_inr": "669.21",
+    "total_expenditure_inr": "11389.21",
+    "cost_per_delivered_meal_inr": "31.20"
+  },
+  "scenarios": [
+    {
+      "source": "hypothetical",
+      "plan": {
+        "ambient_temp_c": -10,
+        "service_status": "partial",
+        "solution_source": "ortools",
+        "optimality_proven": true,
+        "delivered_meals": 330,
+        "unserved_meals": 35,
+        "high_priority_meals_delivered": 195,
+        "deadline_minutes_by_vehicle": {
+          "V01": 62.828607070226525,
+          "V02": 35.902061182986586,
+          "V03": 20.942869023408843
+        },
+        "arrival_temp_c_by_shelter": {
+          "S02": 75.19502189481076,
+          "S03": 68.92854927545591,
+          "S07": 65.35997789908743,
+          "S04": 74.13110340871587,
+          "S05": 66.76839282334578,
+          "S01": 73.08047117479722
+        },
+        "minimum_arrival_temp_c": 65.35997789908743,
+        "transport_cost_inr": "654.43",
+        "total_expenditure_inr": "11374.43",
+        "cost_per_delivered_meal_inr": "34.47"
+      },
+      "delta": {
+        "delivered_meals": -35,
+        "unserved_meals": 35,
+        "high_priority_meals_delivered": 0,
+        "newly_served": [],
+        "no_longer_served": [
+          "S06"
+        ],
+        "deadline_minutes_by_vehicle": {
+          "V01": -14.71012500573336,
+          "V02": -8.405785717561919,
+          "V03": -4.903375001911119
+        },
+        "arrival_temp_c_by_shelter": {
+          "S02": 5.73438349169038,
+          "S03": -0.3025890358151031,
+          "S07": 4.453060775479862,
+          "S04": -3.033868907601132,
+          "S05": -6.717066279913681,
+          "S01": -3.4999398052262762
+        },
+        "minimum_arrival_temp_c": 4.453060775479862,
+        "transport_cost_inr": "-14.78",
+        "total_expenditure_inr": "-14.78",
+        "cost_per_delivered_meal_inr": "3.27"
+      }
+    },
+    {
+      "source": "hypothetical",
+      "plan": {
+        "ambient_temp_c": 0,
+        "service_status": "full",
+        "solution_source": "ortools",
+        "optimality_proven": true,
+        "delivered_meals": 365,
+        "unserved_meals": 0,
+        "high_priority_meals_delivered": 195,
+        "deadline_minutes_by_vehicle": {
+          "V01": 71.92051811294522,
+          "V02": 41.097438921682986,
+          "V03": 23.97350603764841
+        },
+        "arrival_temp_c_by_shelter": {
+          "S02": 75.7289083509429,
+          "S04": 69.23870091048005,
+          "S05": 65.70839102913824,
+          "S06": 75.20316375948333,
+          "S07": 66.74259143218572,
+          "S03": 61.12229142048268,
+          "S01": 73.84930771093086
+        },
+        "minimum_arrival_temp_c": 61.12229142048268,
+        "transport_cost_inr": "739.86",
+        "total_expenditure_inr": "11459.86",
+        "cost_per_delivered_meal_inr": "31.40"
+      },
+      "delta": {
+        "delivered_meals": 0,
+        "unserved_meals": 0,
+        "high_priority_meals_delivered": 0,
+        "newly_served": [],
+        "no_longer_served": [],
+        "deadline_minutes_by_vehicle": {
+          "V01": -5.618213963014668,
+          "V02": -3.2104079788655184,
+          "V03": -1.8727379876715524
+        },
+        "arrival_temp_c_by_shelter": {
+          "S02": 6.2682699478225175,
+          "S04": -7.926271405836957,
+          "S05": -7.7770680741212175,
+          "S06": 6.053333384175971,
+          "S07": 5.835674308578156,
+          "S03": -8.108846890788328,
+          "S01": -2.7311032690926424
+        },
+        "minimum_arrival_temp_c": 0.2153742968751189,
+        "transport_cost_inr": "70.65",
+        "total_expenditure_inr": "70.65",
+        "cost_per_delivered_meal_inr": "0.20"
+      }
+    }
+  ],
+  "note": "Deltas are scenario minus reference. Arrival changes include any route changes. Compare cost differences alongside coverage and priority."
+}
+```
+
+</details>
+
 ## POST /api/v1/finance/analyze
 
 Send JSON to [http://127.0.0.1:8000/api/v1/finance/analyze](http://127.0.0.1:8000/api/v1/finance/analyze). The endpoint runs the baseline and optimiser once with the same available funds and prepared stock. Use the returned `routing` object for both map and comparison. The standalone [optimisation API](#post-apiv1optimize) retains its Phase 2 fields and behaviour.
@@ -1242,4 +1751,4 @@ An unknown path returns HTTP 404 with `{"detail":"Not Found"}`. An unsupported m
 
 ## Availability
 
-The six listed routes run locally. There is no cloud persistence, external weather feed, payment processing or banking connection.
+All eight operations run locally. Live conditions require outbound HTTPS to Open-Meteo. Manual temperatures and explicit demonstration mode work offline. There is no cloud storage, payment processing or banking integration.

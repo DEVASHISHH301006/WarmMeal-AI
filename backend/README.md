@@ -3,7 +3,7 @@
 **The Last Algorithm** · AWS Winter Hacks 2026  
 Deliver warmth. Optimise resources. Maximise impact.
 
-Phase 3 runs locally on Python 3.12. It combines FastAPI, the fictional winter distribution scenario, Newton's law of cooling, Google OR-Tools route optimisation and INR budget analysis.
+Phase 4 runs locally on Python 3.12. It combines FastAPI, optional Open-Meteo conditions, Newton's law of cooling, Google OR-Tools route optimisation and INR budget analysis.
 
 ## Run on Windows
 
@@ -21,7 +21,33 @@ On a fresh checkout with a Python 3.12 virtual environment already created at `b
 .\backend\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 ```
 
-No AWS credentials or network services are needed. By default, the browser can call the API from both local Vite origins on port 5173. To use a different frontend origin, copy `backend\.env.example` to `backend\.env`, change `WARMMEAL_CORS_ORIGINS` and restart the server. Keep `.env` and `venv` out of Git.
+No AWS credentials are needed. Only live weather requires internet access. By default, the browser can call the API from both local Vite origins on port 5173. To use a different frontend origin, copy `backend\.env.example` to `backend\.env`, change `WARMMEAL_CORS_ORIGINS` and restart the server. Keep `.env` and `venv` out of Git.
+
+## Weather and disruption analysis
+
+Open [current weather for the demo kitchen](http://127.0.0.1:8000/api/v1/weather?latitude=28.6304&longitude=77.2177) or run this separate live smoke test in PowerShell.
+
+```powershell
+$weather = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/v1/weather?latitude=28.6304&longitude=77.2177'
+$weather | Select-Object source, fetch_status, observed_at, fetched_at, timezone
+$weather.current
+$weather.hourly.Count
+```
+
+Weather data comes from [Open-Meteo](https://open-meteo.com/). The provider's current model time is `observed_at`. The server records `fetched_at` separately. The cache holds up to 128 coordinate pairs per process. Set `WARMMEAL_WEATHER_CACHE_TTL_SECONDS` to change the default 300-second lifetime or to zero to disable it. Restart after changing the setting. Cache hits retain their original timestamps and carry a warning. Expired weather is discarded.
+
+For live calculations replace `ambient_temp_c` with `"weather": {"source":"live","latitude":28.6304,"longitude":77.2177}`. In finance this goes inside `routing`. Inspect `temperature_context` on the response. Leave the original numeric field alone for manual, offline operation. See [source selection and explicit fallback](../docs/API_CONTRACT.md#temperature-selection) and the [React and Axios guide](../docs/FRONTEND_INTEGRATION.md).
+
+In [Swagger UI](http://127.0.0.1:8000/docs), execute **Weather → POST /api/v1/weather/compare**. The example uses financial scenario A and two hypothetical temperature changes. The table records those calculations plus a separate live smoke test for the same fictional operation. All prices, shelters and vehicle assumptions are synthetic. All four runs proved optimality under the model.
+
+| Source | Ambient °C | V02 deadline in minutes | Delivered | Unserved | Coldest arrival °C | Transport ₹ | Planned spend ₹ | ₹ per delivered meal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Synthetic winter reference | 5 | 44.31 | 365 | 0 | 60.91 | 669.21 | 11,389.21 | 31.20 |
+| Hypothetical severe cold | −10 | 35.90 | 330 | 35 | 65.36 | 654.43 | 11,374.43 | 34.47 |
+| Custom hypothetical | 0 | 41.10 | 365 | 0 | 61.12 | 739.86 | 11,459.86 | 31.40 |
+| Open-Meteo sample, 19 Dec 2026 at 17:00 UTC | 13.6 | 51.20 | 365 | 0 | 63.10 | 669.21 | 11,389.21 | 31.20 |
+
+The live lookup returned HTTP 200 and 24 hourly points. The subsequent calculation reused the sample with a `cached` label. The severe-cold plan omitted S06. It cost ₹14.78 less to transport 35 fewer meals, raising the cost per delivered meal by ₹3.27. The higher minimum arrival temperature reflects the changed routes and coverage.
 
 ## Try a prediction
 
@@ -116,7 +142,7 @@ Every Swagger example includes the same fictional donation ledger. Confirmed fun
 
 ## Run the tests
 
-From the repository root in another PowerShell terminal, run the following command. The tests run in memory without a separate server.
+From the repository root in another PowerShell terminal, run the following command. Tests use the in-memory API and mock outbound weather calls. The separate live smoke test above is optional.
 
 ```powershell
 .\backend\venv\Scripts\python.exe -m pytest backend\tests -q
@@ -131,7 +157,10 @@ From the repository root in another PowerShell terminal, run the following comma
 | `app/schemas.py` | Pydantic request, response and demo types |
 | `app/routing_schemas.py` | Optimisation request, response and comparison types |
 | `app/finance_schemas.py` | Finance, funding projection, ledger and chart types |
-| `app/routers/` | Demo, thermal, optimisation and financial endpoints |
+| `app/weather_schemas.py` | Weather inputs, temperature provenance and scenario deltas |
+| `app/routers/` | Demo, thermal, optimisation, financial and weather endpoints |
+| `app/services/weather.py` | Provider validation, cache, retry and source selection |
+| `app/services/disruption.py` | Repeated financial plans at hypothetical ambient temperatures |
 | `app/services/thermal.py` | Temperature, curve, warning and deadline calculations |
 | `app/services/routing.py` | Travel matrices, costs and per-vehicle thermal deadlines |
 | `app/services/optimizer.py` | CP-SAT model, staged search and plan selection |
@@ -140,4 +169,4 @@ From the repository root in another PowerShell terminal, run the following comma
 | `data/` | Fictional shelters, kitchen, vehicles, routing and finance scenarios |
 | `tests/` | Calculation and API tests |
 
-The caller supplies ambient temperature. Distances and timings are geographic estimates with no road network or live traffic. Split deliveries, repeat trips and staggered departures are outside this model. Live weather, AI assistance, persistence and deployment remain future work.
+Each calculation assumes one constant ambient air temperature for the entire operation. Apparent temperature, wind, humidity and hourly data are for display. Distances and timings are geographic estimates with no road network or live traffic. Split deliveries, repeat trips and staggered departures are outside this model. AI assistance, persistence and deployment remain future work.

@@ -1,0 +1,35 @@
+{
+  "latitude": 27.732864,
+  "longitude": 85.34831,
+  "generationtime_ms": 0.2123117446899414,
+  "utc_offset_seconds": 20700,
+  "timezone": "Asia/Kathmandu",
+  "timezone_abbreviation": "GMT+5:45",
+  "elevation": 1301,
+  "current_units": {
+    "time": "unixtime",
+    "interval": "seconds",
+    "temperature_2m": "°C",
+    "apparent_temperature": "°C",
+    "relative_humidity_2m": "%",
+    "wind_speed_10m": "km/h",
+    "weather_code": "wmo code"
+  },
+  "current": {
+    "time": 1797705000,
+    "interval": 900,
+    "temperature_2m": 5.3,
+    "apparent_temperature": 3.8,
+    "relative_humidity_2m": 97,
+    "wind_speed_10m": 1.9,
+    "weather_code": 0
+  },
+  "hourly_units": {
+    "time": "unixtime",
+    "temperature_2m": "°C"
+  },
+  "hourly": {
+    "time": [1797700500, 1797704100, 1797707700, 1797711300, 1797714900, 1797718500, 1797722100, 1797725700, 1797729300, 1797732900, 1797736500, 1797740100, 1797743700, 1797747300, 1797750900, 1797754500, 1797758100, 1797761700, 1797765300, 1797768900, 1797772500, 1797776100, 1797779700, 1797783300],
+    "temperature_2m": [5.6, 5.1, 5.2, 4.8, 4.5, 5.2, 5.6, 5.4, 6.7, 10.8, 13.3, 15, 16.2, 16.9, 17.2, 17, 16, 13.9, 12, 11.3, 10.6, 10, 9.6, 9.4]
+  }
+}
