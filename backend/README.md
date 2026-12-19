@@ -3,7 +3,7 @@
 **The Last Algorithm** · AWS Winter Hacks 2026  
 Deliver warmth. Optimise resources. Maximise impact.
 
-Phase 1 runs locally on Python 3.12. It provides a FastAPI server, a fictional winter distribution scenario and temperature estimates based on Newton's law of cooling.
+Phase 2 runs locally on Python 3.12. It combines FastAPI, the fictional winter distribution scenario, Newton's law of cooling and Google OR-Tools route optimisation.
 
 ## Run on Windows
 
@@ -15,7 +15,7 @@ Open PowerShell in the repository root (`WarmMeal-AI`). The existing `backend\ve
 
 Open [the health check](http://127.0.0.1:8000/health) and [interactive API docs](http://127.0.0.1:8000/docs). Press **Ctrl+C** in the server terminal to stop it. To restart automatically when Python files change, append `--reload --reload-dir backend/app` to the command.
 
-On a fresh checkout with a Python 3.12 virtual environment already created at `backend\venv`, install the Phase 1 requirements once.
+On a fresh checkout with a Python 3.12 virtual environment already created at `backend\venv`, install the backend requirements once.
 
 ```powershell
 .\backend\venv\Scripts\python.exe -m pip install -r backend\requirements.txt
@@ -52,6 +52,43 @@ When `T0 >= target > Ta`, the model reaches the target at `ln((T0 - Ta) / (targe
 
 **The presets are illustrative assumptions until experimentally calibrated.** Set `insulation_type` to `basic_box`, `insulated_box` or `thermal_carrier`, or supply a custom `cooling_coefficient_per_minute`. The example temperatures are synthetic. Predicted temperatures do not establish food safety.
 
+## Try route optimisation
+
+1. Start Uvicorn with the command above and open [Swagger UI](http://127.0.0.1:8000/docs).
+2. Expand **Routing → POST /api/v1/optimize**. Select **Try it out** and choose **A - Normal winter delivery** from the examples.
+3. Click **Execute**. Compare `optimized` with `baseline`. Expand `routes` and each vehicle's `stops` to see the order, estimated time from packing, predicted temperature and meals delivered.
+4. Try B through E. Check `unserved_shelters`, `remaining_budget_inr` and `comparison`. A plan can be optimal under the assumptions and still leave some demand unserved.
+
+The [routing API contract](../docs/API_CONTRACT.md#post-apiv1optimize) includes the complete request and response, input limits and map/chart fields. The examples reuse the Phase 1 demo and apply the changes in `data/routing_scenarios.json`. All five use an illustrative 20 km/h speed, a 1.2 distance factor and a three-second search limit. Scenario B is a hypothetical −10 °C stress test. Scenario E reduces capacity to 100, 90 and 70 meals.
+
+### How the solver decides
+
+Google OR-Tools CP-SAT selects one closed trip per used vehicle. A trip leaves the kitchen, visits each assigned shelter once and returns. A shelter must fit in one vehicle. The model can leave it unserved with an explicit penalty. The solver uses one worker and shares a time limit across three stages.
+
+1. Minimise `(D + 1) × unserved high-priority meals + all unserved meals`, where `D` is total demand. One extra high-priority meal outweighs any change in the total-meal count. Medium and low demand have equal weight in the second part.
+2. Fix the proven minimum penalty and minimise fleet transport expenditure in paise.
+3. Fix the proven minimum cost and minimise travel in metres.
+
+The request bounds keep the largest meal penalty below 901 trillion, within signed 64-bit integer range. No distance or cost savings can lower the priority of a meal. Budget, vehicle availability, capacity and deadlines are hard constraints throughout the search.
+
+All vehicles leave at minute zero. Travel estimates use Haversine distance times a factor, rounded up to whole metres, then travel time rounded up to seconds. Earlier service counts toward the next arrival. Vehicle insulation determines the latest permitted arrival, rounded down to whole seconds. A return has no delivery deadline and counts toward both cost and distance. Each leg costs `ceil(metres × rate in paise per km / 1000)` paise. Rates cover transport only.
+
+The deterministic baseline fills vehicles in input order, always choosing the nearest feasible remaining shelter with ties broken by ID. It reserves the return fare at every step. The API also uses this feasible baseline as a solver hint. If search yields no usable solution or a worse one, `solution_source` is `baseline_fallback`. Check `solver_stages` and `optimality_proven` before describing a solution as optimal.
+
+### Recorded synthetic results
+
+Each cell shows **baseline → chosen plan** for the seven fictional shelters requesting 365 meals. All five local runs proved all objective stages. The independent tests replay both plans and enumerate feasible trips for these small cases. Both planners returned zero constraint violations in all five runs.
+
+| Scenario | Delivered | High priority | Unserved | Estimated km | Transport INR | Lowest arrival °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · Normal winter | 315 → 365 | 195 → 195 | 50 → 0 | 31.681 → 34.432 | 630.83 → 669.21 | 68.62 → 60.91 |
+| B · Cold stress test | 315 → 330 | 195 → 195 | 50 → 35 | 31.681 → 30.902 | 630.83 → 654.43 | 66.34 → 65.36 |
+| C · ₹450 budget | 220 → 235 | 140 → 195 | 145 → 130 | 19.496 → 19.236 | 435.86 → 412.83 | 68.80 → 66.79 |
+| D · V02 unavailable | 220 → 235 | 140 → 195 | 145 → 130 | 19.496 → 21.057 | 410.18 → 465.44 | 68.80 → 67.35 |
+| E · Reduced capacity | 215 → 240 | 140 → 195 | 150 → 125 | 21.803 → 24.428 | 410.80 → 506.36 | 68.32 → 71.25 |
+
+The normal run delivered 50 more meals for ₹38.38 more. The reduced-budget run delivered 15 more meals while spending ₹23.03 less. These are synthetic model outcomes. Real roads, varying traffic and calibrated heat loss could change them.
+
 ## Run the tests
 
 From the repository root in another PowerShell terminal, run the following command. The tests run in memory without a separate server.
@@ -67,9 +104,13 @@ From the repository root in another PowerShell terminal, run the following comma
 | `app/main.py` | FastAPI entry point, local CORS, validation errors and health check |
 | `app/config.py` | Local settings and illustrative insulation presets |
 | `app/schemas.py` | Pydantic request, response and demo types |
-| `app/routers/` | Demo and thermal HTTP endpoints |
+| `app/routing_schemas.py` | Optimisation request, response and comparison types |
+| `app/routers/` | Demo, thermal and optimisation endpoints |
 | `app/services/thermal.py` | Temperature, curve, warning and deadline calculations |
-| `data/` | Fictional shelters, kitchen and vehicles |
+| `app/services/routing.py` | Travel matrices, costs and per-vehicle thermal deadlines |
+| `app/services/optimizer.py` | CP-SAT model, staged search and plan selection |
+| `app/services/planning.py` | Nearest-neighbour baseline, route replay and comparison |
+| `data/` | Fictional shelters, kitchen, vehicles and routing scenarios |
 | `tests/` | Calculation and API tests |
 
-Phase 1 accepts elapsed time and ambient temperature from the caller. Routing, financial analysis, live weather, AI assistance, persistence and deployment remain future work.
+The caller supplies ambient temperature. Distances and timings are geographic estimates with no road network or live traffic. Split deliveries, repeat trips and staggered departures are outside this model. Full financial analysis, live weather, AI assistance, persistence and deployment remain future work.

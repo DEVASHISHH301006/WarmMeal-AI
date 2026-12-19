@@ -10,7 +10,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = BACKEND_DIR / "data"
 load_dotenv(BACKEND_DIR / ".env")
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 CORS_ORIGINS = [
     origin.strip()
     for origin in os.getenv(

@@ -58,7 +58,7 @@ def maximum_delivery_minutes(
     return log_ratio / cooling_coefficient_per_minute
 
 
-def _summary(request: ThermalRequest) -> ThermalSummary:
+def thermal_summary(request: ThermalRequest) -> ThermalSummary:
     preset = None
     k = request.cooling_coefficient_per_minute
     if k is None:
@@ -90,7 +90,7 @@ def _summary(request: ThermalRequest) -> ThermalSummary:
     )
 
 
-def _point(summary: ThermalSummary, minutes: float) -> TemperaturePoint:
+def temperature_point(summary: ThermalSummary, minutes: float) -> TemperaturePoint:
     temperature = predict_temperature(
         summary.initial_temp_c,
         summary.ambient_temp_c,
@@ -108,19 +108,19 @@ def _point(summary: ThermalSummary, minutes: float) -> TemperaturePoint:
 
 
 def predict_arrival(request: PredictionRequest) -> PredictionResponse:
-    summary = _summary(request)
-    arrival = _point(summary, request.elapsed_minutes)
+    summary = thermal_summary(request)
+    arrival = temperature_point(summary, request.elapsed_minutes)
     if arrival.below_target:
         summary.warnings.append("Predicted arrival temperature is below the target.")
     return PredictionResponse(**summary.model_dump(), **arrival.model_dump())
 
 
 def temperature_curve(request: CurveRequest) -> CurveResponse:
-    summary = _summary(request)
+    summary = thermal_summary(request)
     times = range(0, request.duration_minutes, request.step_minutes)
-    points = [_point(summary, minute) for minute in times]
+    points = [temperature_point(summary, minute) for minute in times]
     # Include the end exactly once, even for a partial step or a zero duration.
-    points.append(_point(summary, request.duration_minutes))
+    points.append(temperature_point(summary, request.duration_minutes))
     if any(point.below_target for point in points):
         summary.warnings.append("One or more curve points are below the target.")
     return CurveResponse(**summary.model_dump(), points=points)

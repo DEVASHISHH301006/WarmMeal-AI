@@ -1,5 +1,6 @@
-# Phase 1 runtime, Python 3.12
+# Phase 2 runtime, Python 3.12
 fastapi==0.168.3
+ortools==9.15.6755
 pydantic==2.14.4
 python-dotenv==1.2.4
 uvicorn==0.58.0
