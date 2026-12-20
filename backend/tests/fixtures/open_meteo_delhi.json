@@ -1,0 +1,35 @@
+{
+  "latitude": 28.646748,
+  "longitude": 77.17218,
+  "generationtime_ms": 0.18095970153808594,
+  "utc_offset_seconds": 19800,
+  "timezone": "Asia/Kolkata",
+  "timezone_abbreviation": "GMT+5:30",
+  "elevation": 218,
+  "current_units": {
+    "time": "unixtime",
+    "interval": "seconds",
+    "temperature_2m": "°C",
+    "apparent_temperature": "°C",
+    "relative_humidity_2m": "%",
+    "wind_speed_10m": "km/h",
+    "weather_code": "wmo code"
+  },
+  "current": {
+    "time": 1797705900,
+    "interval": 900,
+    "temperature_2m": 12.8,
+    "apparent_temperature": 12.4,
+    "relative_humidity_2m": 83,
+    "wind_speed_10m": 2.3,
+    "weather_code": 3
+  },
+  "hourly_units": {
+    "time": "unixtime",
+    "temperature_2m": "°C"
+  },
+  "hourly": {
+    "time": [1797701400, 1797705000, 1797708600, 1797712200, 1797715800, 1797719400, 1797723000, 1797726600, 1797730200, 1797733800, 1797737400, 1797741000, 1797744600, 1797748200, 1797751800, 1797755400, 1797759000, 1797762600, 1797766200, 1797769800, 1797773400, 1797777000, 1797780600, 1797784200],
+    "temperature_2m": [13.1, 12.6, 12.1, 11.5, 11.3, 11, 10.7, 10.4, 10.5, 11.8, 13.7, 15.9, 17.9, 19.3, 20.3, 20.7, 20.8, 20.2, 18.1, 17, 16.2, 15.5, 14.9, 14.4]
+  }
+}

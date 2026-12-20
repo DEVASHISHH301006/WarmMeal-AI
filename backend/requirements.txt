@@ -1,0 +1,12 @@
+# Phase 4 runtime, Python 3.12
+fastapi==0.168.3
+httpx==0.29.0
+ortools==9.15.6755
+pydantic==2.14.4
+python-dotenv==1.2.4
+tzdata==2026.6
+uvicorn==0.58.0
+
+# Local tests
+anyio==4.16.0
+pytest==9.2.0
