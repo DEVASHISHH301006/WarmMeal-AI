@@ -1,0 +1,85 @@
+WarmMeal AI | India
+The Last Algorithm
+
+1. Start the website
+Keep the existing FastAPI backend running on port 8000. In the OLD frontend
+terminal press Ctrl+C once. Extract the whole new ZIP to a separate folder.
+Double-click Start-WarmMeal.cmd. Leave that window open and visit
+http://127.0.0.1:5173 in Chrome or Brave. Press Ctrl+F5 to refresh.
+If Change city or kitchen is missing, the old frontend may still be using port 5173.
+If you see a connection error, open http://127.0.0.1:8000/docs to check
+the API. Restart the backend as before and click Retry.
+
+If the backend is off, in PowerShell use
+cd C:\Users\User\WarmMeal-AI\backend
+.\venv\Scripts\python.exe -m uvicorn app.main:app
+Use Start-WarmMeal.cmd to serve the frontend with Python 3.12.
+The previous http.server command cannot handle login or address searches.
+This uses your existing backend. No activation script or npm install required.
+
+2. Access and address search
+Create a username and unique password on this PC or Continue as guest.
+Accounts are local. No email or cloud account is needed. Sign out on shared PCs.
+Choose Plan a delivery, then Change city or kitchen. Type a landmark and city
+such as Kalyan Railway Station. Click Search and select the closest match.
+Drag the orange pin to the right entrance. Check city, state and place name.
+For a different kitchen city confirm clearing previous stops. Tick Save address
+if desired. Click Use location. Repeat for Add stop or Search address / edit pin.
+Use current location asks for browser permission once per request as needed.
+Confirm state and city. Location accuracy varies. No background tracking.
+Editing a driver note does not change a pin. Directions use the confirmed pin.
+Public Photon search is for occasional use. Queries go to photon.komoot.io.
+Keep names, phone numbers and flat numbers out of searches.
+If search fails, choose a city and place your pin manually.
+
+2a. Manual setup
+Choose English, Hindi or Marathi at the top. Some technical text remains English.
+Choose Plan a delivery. Mumbai opens with sample orders.
+For your own route, select Change city or kitchen. Choose a state or UT.
+Type in Filter cities, then select a result from Select city. For example,
+choose Maharashtra and Kalyan. If a village is missing, enter its name in
+City or village, then set coordinates. Typed names do not geocode addresses.
+
+Check the kitchen pin. Tap the map or enter latitude and longitude in decimal
+degrees. Set a place name. Confirm clearing old stops only when changing
+kitchen city. Save the old plan first if you need to reuse it. Click Use location.
+
+Set Meals prepared to the number you have. Select Add stop and tap the
+map near your kitchen, name the destination, fill in the number of meals
+and click Use location. Repeat for up to 30 stops. Edit pin changes a location.
+Optional address text is for the driver. Only coordinates affect estimates.
+Verify every pin. City centre data is approximate. The input range is a
+bounding box and does not validate state or national boundaries.
+
+Street maps require internet and send map tile requests to OpenStreetMap.
+If streets do not load, use known coordinates. Lines are illustrations.
+The API estimates distance and time. No live traffic, GPS or road navigation.
+Continue to vehicles. Tick available vehicles. Add or remove rows as needed
+(up to 10). Set meal slots per trip, rate and container. Type is a label.
+Continue to budget. Enter delivery and total budgets. Choose manual weather
+or request kitchen weather online. Review the source. Click Find my plan.
+
+3. Read results
+Check unassigned stops and minimum estimated temperature. Try disabling V03
+with the default orders, then add it back. The delay slider simulates extra
+minutes on each route without changing costs. Reset to zero after testing.
+Use Replan for fleet changes. Use Advanced for graphs, map and detailed costs.
+PDF opens Print. Choose Save as PDF. Reports and driver previews are for
+review. Only the dispatch JSON is gated by the local Cedar check.
+Simulations cannot certify food safety, road access or real arrival times.
+
+4. Reuse and share
+Save plan keeps up to 12 plans including vehicles, kitchen and stops.
+Signed-in users save on this computer. Guest plans are shared in this browser.
+Use Previous plans > Use again. Up to 40 saved places are available inside
+the location editor. Guest places last for this tab. Guest status links only.
+Previous plans lets you delete or repeat them. Recalculate after restoring.
+Open a vehicle under Driver previews for stop order and navigation links.
+Confirm addresses. WhatsApp opens a draft for manual review. Local status
+works in another tab of this same browser profile only. Status is manually
+marked. No GPS, cross-device sync or automatic sending. Use sample data.
+Clearing site storage clears guest data only. The local account database is
+%LOCALAPPDATA%\WarmMealLocal\accounts.sqlite3. Passwords are salted and hashed.
+Addresses and plans are not encrypted at rest. Use sample data on shared PCs.
+Sessions last up to eight hours. No password recovery. Do not expose the local
+server to the public internet.

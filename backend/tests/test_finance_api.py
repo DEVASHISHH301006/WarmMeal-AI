@@ -45,6 +45,13 @@ async def test_finance_contract_examples_round_trip(client):
     ]
     response = await client.post(PATH, json=request)
     assert response.status_code == 200
+    # Logarithm results can differ by one floating point step across platforms.
+    # Keep exact comparisons for costs, counts, status and all other values.
+    for variant in ("optimized", "baseline"):
+        for route in expected["routing"][variant]["routes"]:
+            limit = route["max_delivery_minutes"]
+            if limit is not None:
+                route["max_delivery_minutes"] = pytest.approx(limit, abs=1e-12, rel=0)
     assert response.json() == expected
     request["food_cost_per_meal_inr"] = 25.001
     response = await client.post(PATH, json=request)

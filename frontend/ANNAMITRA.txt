@@ -1,0 +1,11 @@
+Start Ollama on the same PC. In CMD run ollama list and check for qwen2.5:1.5b.
+If missing, run ollama pull qwen2.5:1.5b with internet access.
+Use http://127.0.0.1:5173. Tap AnnaMitra and type any question. The local
+model gets recent chat and planning figures. Verify its answers. Chat cannot
+change a plan or approve dispatch. Avoid private details. Voice is optional
+and can use the browser's online speech service. Type if unavailable.
+For structured entry open Fill by voice or text on Home. Try
+300 meals, 2 vans, Rs 800 transport
+Review the suggested changes. Vehicle count selects the first N vehicles.
+Stop demand remains separate. This form has rule-based parsing and optional
+local AI. Basic planning works without Ollama.
