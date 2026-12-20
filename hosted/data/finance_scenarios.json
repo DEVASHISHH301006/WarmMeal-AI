@@ -1,0 +1,63 @@
+{
+  "description": "Synthetic demonstration only. All sites, vehicle rates, costs, funding assumptions and donations are fictional.",
+  "defaults": {
+    "operational_budget_inr": 12500,
+    "prepared_meals": 365,
+    "food_cost_per_meal_inr": 25,
+    "packaging_cost_per_meal_inr": 3,
+    "fixed_expenses_inr": 500,
+    "contingency_reserve_inr": 500,
+    "donations": [
+      {
+        "donation_id": "DEMO-01",
+        "donor_display_name": "Demo Snowdrop Group",
+        "amount_inr": 2500.25,
+        "date": "2026-12-12",
+        "funding_category": "general",
+        "status": "confirmed"
+      },
+      {
+        "donation_id": "DEMO-02",
+        "donor_display_name": "Demo Pine Club",
+        "amount_inr": 700,
+        "date": "2026-12-13",
+        "funding_category": "transport",
+        "restricted_to": "Winter delivery mileage",
+        "status": "confirmed"
+      },
+      {
+        "donation_id": "DEMO-03",
+        "donor_display_name": "Demo Cedar Fund",
+        "amount_inr": 1250,
+        "date": "2026-12-14",
+        "funding_category": "food",
+        "restricted_to": "Meal ingredients",
+        "status": "pending"
+      }
+    ]
+  },
+  "scenarios": {
+    "A": {"summary": "A - Sufficient overall funding"},
+    "B": {
+      "summary": "B - Reduced transport budget and priced distribution target",
+      "routing": {"transport_budget_inr": 450},
+      "finance": {"target_meals": 365, "additional_capacity_cost_per_meal_inr": 10}
+    },
+    "C": {
+      "summary": "C - Higher food cost reduces transport funds",
+      "finance": {"food_cost_per_meal_inr": 27.50}
+    },
+    "D": {
+      "summary": "D - Insufficient funds for food and packaging",
+      "finance": {"operational_budget_inr": 9500}
+    },
+    "E": {
+      "summary": "E - Fewer total meals and more high-priority meals",
+      "finance": {"prepared_meals": 155, "target_meals": 365}
+    },
+    "F": {
+      "summary": "F - Zero deliveries because packing starts below target",
+      "routing": {"initial_temp_c": 55}
+    }
+  }
+}

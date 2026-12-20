@@ -1,3 +1,13 @@
+# WarmMeal AI | Winter Hacks 2026
+
+[Try the application](https://warmmeal-ai-tla.vercel.app/) · [Watch the demo](https://youtu.be/73TAAYOoW48)
+
+**The Last Algorithm** built this planner for community kitchens. Choose Continue as guest and Plan a delivery. In the Mumbai sample, disable V03 to see 75 unassigned meals. Try with V03 restores capacity for all 365 meals. Cedar checks the current plan in the browser before releasing the dispatch sheet.
+
+The video uses the hosted edition. React source is in webclient. Run npm ci and npm run build there, then copy the contents of dist into hosted/public. The hosted folder contains the prebuilt Vercel app and FastAPI entry point. The planner limits outbound routes to 15 estimated km and checks that destinations and kitchen share a state or UT. Boundary data and temperatures are approximate. Traffic delays are simulated. Browser accounts stay on the device.
+
+## Original local edition
+
 # WarmMeal AI
 
 **Winter Hacks 2026 · The Last Algorithm**

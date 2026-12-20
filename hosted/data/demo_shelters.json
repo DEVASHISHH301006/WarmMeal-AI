@@ -1,0 +1,79 @@
+{
+  "synthetic": true,
+  "description": "Fictional winter evening in central Delhi, India. All sites and weather values are synthetic.",
+  "initial_temp_c": 80,
+  "ambient_temp_c": 5,
+  "target_temp_c": 60,
+  "transport_budget_inr": 900,
+  "kitchen": {
+    "id": "K01",
+    "name": "Demo Hearth Kitchen",
+    "latitude": 28.6304,
+    "longitude": 77.2177
+  },
+  "shelters": [
+    {
+      "id": "S01",
+      "name": "Demo Marigold House",
+      "latitude": 28.6462,
+      "longitude": 77.2118,
+      "demand_meals": 75,
+      "priority": "high",
+      "service_minutes": 6
+    },
+    {
+      "id": "S02",
+      "name": "Demo Lantern Hall",
+      "latitude": 28.6634,
+      "longitude": 77.2281,
+      "demand_meals": 55,
+      "priority": "high",
+      "service_minutes": 5
+    },
+    {
+      "id": "S03",
+      "name": "Demo Sparrow Lodge",
+      "latitude": 28.6518,
+      "longitude": 77.1902,
+      "demand_meals": 45,
+      "priority": "medium",
+      "service_minutes": 4
+    },
+    {
+      "id": "S04",
+      "name": "Demo Amber Courtyard",
+      "latitude": 28.6221,
+      "longitude": 77.2434,
+      "demand_meals": 65,
+      "priority": "high",
+      "service_minutes": 6
+    },
+    {
+      "id": "S05",
+      "name": "Demo Jasmine Rest",
+      "latitude": 28.6058,
+      "longitude": 77.2356,
+      "demand_meals": 40,
+      "priority": "medium",
+      "service_minutes": 4
+    },
+    {
+      "id": "S06",
+      "name": "Demo Cedar Room",
+      "latitude": 28.6135,
+      "longitude": 77.2016,
+      "demand_meals": 35,
+      "priority": "low",
+      "service_minutes": 3
+    },
+    {
+      "id": "S07",
+      "name": "Demo Winter Garden",
+      "latitude": 28.6391,
+      "longitude": 77.1743,
+      "demand_meals": 50,
+      "priority": "medium",
+      "service_minutes": 5
+    }
+  ]
+}

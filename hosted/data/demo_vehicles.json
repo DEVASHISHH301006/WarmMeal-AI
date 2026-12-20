@@ -1,0 +1,20 @@
+[
+  {
+    "id": "V01",
+    "capacity_meals": 160,
+    "cost_per_km_inr": 24,
+    "insulation_type": "thermal_carrier"
+  },
+  {
+    "id": "V02",
+    "capacity_meals": 130,
+    "cost_per_km_inr": 19,
+    "insulation_type": "insulated_box"
+  },
+  {
+    "id": "V03",
+    "capacity_meals": 100,
+    "cost_per_km_inr": 15,
+    "insulation_type": "basic_box"
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "A": {
+    "summary": "A - Normal winter delivery",
+    "parameters": {}
+  },
+  "B": {
+    "summary": "B - Severe cold stress test (hypothetical)",
+    "parameters": {"ambient_temp_c": -10}
+  },
+  "C": {
+    "summary": "C - Reduced transport budget",
+    "parameters": {"transport_budget_inr": 450}
+  },
+  "D": {
+    "summary": "D - Vehicle V02 unavailable",
+    "parameters": {},
+    "vehicles": {"V02": {"available": false}}
+  },
+  "E": {
+    "summary": "E - Reduced carrying capacity",
+    "parameters": {},
+    "vehicles": {
+      "V01": {"capacity_meals": 100},
+      "V02": {"capacity_meals": 90},
+      "V03": {"capacity_meals": 70}
+    }
+  }
+}
